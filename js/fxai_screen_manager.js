@@ -1,6 +1,53 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
+// ---------------------------------------------------------------------------
+// 布局常量：节点宽度 / 各列宽度全部从这里推，别再散落魔法数。
+// 台词列是唯一的弹性列，其余都按固定宽累加，这样才能反推出节点最小宽度。
+// ---------------------------------------------------------------------------
+var COL_NUM = 30;          // 序号 "1."
+var COL_DURATION = 74;     // 时长输入框 60 + 左右 padding 12 + 边框 2
+var COL_RELAY = 60;        // 场景续接勾选框
+var COL_MATERIAL = 480;    // 素材缩略图区（每行 4 张 90px + "＋"）
+var COL_LINE_MIN = 200;    // 台词列最小宽度，再窄就没法打字
+var COL_OPS = 87;          // ↑ ↓ ✕ 三个按钮 25*3 + 间距 6*2
+var COL_GAP = 6;           // 列间距
+var ROW_ITEM_COUNT = 8;    // 序号/时长/续接/素材/台词/↑/↓/✕
+var ROW_MIN_WIDTH = COL_NUM + COL_DURATION + COL_RELAY + COL_MATERIAL +
+                    COL_LINE_MIN + COL_OPS + COL_GAP * (ROW_ITEM_COUNT - 1);
+var CONTAINER_PADDING_RIGHT = 5;
+var NODE_MARGIN = 10;      // ComfyUI 给 DOM widget 左右各留的空
+// 节点最小宽度 = 行最小宽 + 容器右内边距 + 节点左右留白 + 台词再多留 60
+var FIXED_WIDTH = ROW_MIN_WIDTH + CONTAINER_PADDING_RIGHT + NODE_MARGIN * 2 + 60;
+
+// 把内层容器的宽度钉在节点真实宽度上。
+// 之前这里写死 minWidth:800px，节点被拉宽后容器还停在 800，
+// 右边就空出一大片；窄的时候又被压成 shrink-to-fit，台词列被挤成一条缝。
+function syncContainerWidth(node) {
+    var el = node && node.scrollContainer;
+    if (!el) return;
+    var w = Math.max(ROW_MIN_WIDTH + CONTAINER_PADDING_RIGHT,
+                     Math.round(node.size[0] - NODE_MARGIN * 2));
+    if (node._fxContainerWidth !== w) {
+        node._fxContainerWidth = w;
+        el.style.width = w + "px";
+        el.style.minWidth = w + "px";
+    }
+    // 内容曾经溢出过会把 scrollLeft 顶到非 0（一点台词输入框浏览器就把它滚进来了），
+    // 表头/序号列就被推到节点左边看不见、右边却空一片。这里每帧归零。
+    if (el.scrollLeft) el.scrollLeft = 0;
+}
+
+// 节点宽度不许低于布局需求（台词列挤成一条缝的根源）
+function applyNodeWidth(node) {
+    if (!node || !node.size) return;
+    if (node.size[0] < FIXED_WIDTH) {
+        node.size[0] = FIXED_WIDTH;
+        node.setSize([FIXED_WIDTH, node.size[1]]);
+    }
+    syncContainerWidth(node);
+}
+
 app.registerExtension({
     name: "FxAiScreenManager",
     beforeRegisterNodeDef: function(nodeType, nodeData, app) {
@@ -29,10 +76,10 @@ app.registerExtension({
             this.scrollContainer = document.createElement("div");
             this.scrollContainer.style.height = "100%";
             this.scrollContainer.style.overflowY = "auto";
-            this.scrollContainer.style.overflowX = "hidden";
-            this.scrollContainer.style.minWidth = "800px";
+            // 节点实在太窄时让内容横向滚动，而不是把台词列压成一条缝
+            this.scrollContainer.style.overflowX = "auto";
             this.scrollContainer.style.margin = "5px 0";
-            this.scrollContainer.style.paddingRight = "5px";
+            this.scrollContainer.style.paddingRight = CONTAINER_PADDING_RIGHT + "px";
             this.scrollContainer.style.boxSizing = "border-box";
             this.scrollContainer.style.position = "relative";
             this.scrollContainer.style.paddingBottom = "36px";
@@ -64,23 +111,41 @@ app.registerExtension({
                 addLine(this);
             }
 
-            var FIXED_WIDTH = 892;
             this.size[0] = FIXED_WIDTH;
             this.setSize(this.computeSize());
+            syncContainerWidth(this);
 
             this.onResize = function(size) {
                 if (size[0] < FIXED_WIDTH) {
                     this.size[0] = FIXED_WIDTH;
                     this.setSize([FIXED_WIDTH, size[1]]);
                 }
+                // 节点被拖宽/拖窄都要立刻重排一次，否则内层容器还停在旧宽度
+                syncContainerWidth(this);
             };
 
+            return r;
+        };
+
+        // 每帧校一次宽度：侧边栏展开/收起、画布缩放、节点被拖，全部兜住。
+        // 只做「比数字 + 必要时同步」，正常情况下零成本。
+        var onDrawForeground = nodeType.prototype.onDrawForeground;
+        nodeType.prototype.onDrawForeground = function (ctx) {
+            var r = onDrawForeground ? onDrawForeground.apply(this, arguments) : void 0;
+            if (this.flags && this.flags.collapsed) return r;
+            // 侧边栏一展开，外部会把节点挤窄 → 这里立刻顶回最小宽度，
+            // 否则内层容器跟着缩，台词列就被压成一条缝
+            applyNodeWidth(this);
             return r;
         };
 
         nodeType.prototype.onConfigure = function (o) {
             var r = onConfigure ? onConfigure.apply(this, arguments) : void 0;
             if (!o || !o.widgets_values) return r;
+
+            // 老工作流里可能存着更窄的节点，加载后统一顶到最小宽度再排
+            var self = this;
+            setTimeout(function () { applyNodeWidth(self); }, 0);
 
             var data = null;
             for (var i = 0; i < o.widgets_values.length; i++) {
@@ -183,9 +248,11 @@ function openBatchMaterial(node) {
 function createHeader(node) {
     var header = document.createElement("div");
     header.style.display = "flex";
+    header.style.flexWrap = "nowrap";
     header.style.alignItems = "center";
-    header.style.gap = "6px";
+    header.style.gap = COL_GAP + "px";
     header.style.width = "100%";
+    header.style.minWidth = ROW_MIN_WIDTH + "px";
     header.style.marginBottom = "6px";
     header.style.paddingLeft = "2px";
     header.style.boxSizing = "border-box";
@@ -194,14 +261,16 @@ function createHeader(node) {
     header.style.color = "#ffffff";
 
     var labels = [
-        { text: "场景", width: "30px" },
-        // 74px = input 的 60 + 左右 padding 12 + 边框 2，跟下面输入框实宽对齐
-        { text: "时长(秒)", width: "74px" },
-        // 60px 容得下「场景续接」四个字，下面勾选框同步 60px 才对齐
-        { text: "场景续接", width: "60px" },
-        { text: "素材", width: "480px" },
-        { text: "台词", flex: 1 },
-        { text: "操作", width: "90px" }
+        { text: "场景", width: COL_NUM },
+        // 跟下面输入框实宽对齐（60 + 左右 padding 12 + 边框 2）
+        { text: "时长(秒)", width: COL_DURATION },
+        // 容得下「场景续接」四个字，下面勾选框同步宽才对齐
+        { text: "场景续接", width: COL_RELAY },
+        { text: "素材", width: COL_MATERIAL },
+        // 表头比行少两个 gap（行里 ↑↓✕ 是三个独立格子），负外边距抵消掉这点差，
+        // 让「操作」表头正对第一个 ↑ 按钮
+        { text: "台词", flex: 1, marginRight: -COL_GAP * 2 },
+        { text: "操作", width: COL_OPS }
     ];
 
     for (var m = 0; m < labels.length; m++) {
@@ -209,9 +278,12 @@ function createHeader(node) {
         var span = document.createElement("span");
         span.textContent = item.text;
         span.style.textAlign = "center";
-        if (item.width) span.style.minWidth = item.width;
+        if (item.width) span.style.minWidth = item.width + "px";
         if (item.flex) span.style.flex = item.flex;
+        if (item.marginRight) span.style.marginRight = item.marginRight + "px";
         span.style.flexShrink = "0";
+        span.style.overflow = "hidden";
+        span.style.whiteSpace = "nowrap";
         header.appendChild(span);
     }
 
@@ -227,15 +299,18 @@ function addLine(node, defaultValue, defaultDuration, defaultImgStr, defaultRela
     var idx = node.lines.length;
     var row = document.createElement("div");
     row.style.display = "flex";
+    row.style.flexWrap = "nowrap";
     row.style.alignItems = "flex-start";
-    row.style.gap = "6px";
+    row.style.gap = COL_GAP + "px";
     row.style.width = "100%";
+    // 钉住最小宽度：容器再窄也不许把台词列挤成一条缝，宁可横向滚动
+    row.style.minWidth = ROW_MIN_WIDTH + "px";
     row.style.marginBottom = "8px";
     row.style.boxSizing = "border-box";
 
     var lineNumLabel = document.createElement("span");
     lineNumLabel.textContent = (idx + 1) + ".";
-    lineNumLabel.style.minWidth = "30px";
+    lineNumLabel.style.minWidth = COL_NUM + "px";
     lineNumLabel.style.textAlign = "center";
     lineNumLabel.style.color = "var(--fg-color)";
     lineNumLabel.style.opacity = "0.7";
@@ -275,7 +350,10 @@ function addLine(node, defaultValue, defaultDuration, defaultImgStr, defaultRela
 
     // 素材缩略图区：flex 换行网格（每行 4 张图 + "＋"），点击打开图片多选选择器，每张可删除
     var materialBox = document.createElement("div");
-    materialBox.style.width = "480px";
+    materialBox.style.width = COL_MATERIAL + "px";
+    // 用 flex-basis 钉死，别让 flex 把它当弹性项压扁
+    materialBox.style.flex = "0 0 " + COL_MATERIAL + "px";
+    materialBox.style.minWidth = COL_MATERIAL + "px";
     materialBox.style.minHeight = "94px";
     materialBox.style.padding = "4px";
     materialBox.style.borderRadius = "4px";
@@ -425,8 +503,10 @@ function addLine(node, defaultValue, defaultDuration, defaultImgStr, defaultRela
 
     var textarea = document.createElement("textarea");
     textarea.placeholder = "输入台词...";
-    textarea.style.flex = "1";
-    textarea.style.minWidth = "0";
+    // 唯一的弹性列：基准 240、最窄 200，剩下的宽度全给它
+    textarea.style.flex = "1 1 240px";
+    textarea.style.minWidth = COL_LINE_MIN + "px";
+    textarea.style.width = "0";
     textarea.style.minHeight = "109px";
     textarea.style.padding = "6px 8px";
     textarea.style.borderRadius = "4px";
