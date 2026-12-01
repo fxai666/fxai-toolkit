@@ -216,15 +216,22 @@ def release_after_save(index=-1):
         # unload_models 恒为 False：分段循环里不碰模型权重，这是硬规矩。
         # empty_cuda 恒为 True：显存池里的碎片不是模型，清掉没有损失。
         info = release_resources(unload_models=False, empty_cuda=True, deep=True)
-        if info.get("rss_before") is not None:
-            print(f"[凤希AI] {label}已保存｜自动清理：常驻 "
-                  f"{info['rss_before']:.1f}G → {info['rss_after']:.1f}G"
-                  f"（清缓存 {info.get('cache_freed', 0):.1f}G，"
-                  f"归还堆 {info['rss_before'] - info['rss_after']:.1f}G，"
-                  f"trim {'ok' if info.get('trimmed') else '跳过'}，"
-                  f"耗时 {info.get('elapsed', 0):.1f}s）")
+        before = info.get("rss_before")
+        if before is not None:
+            after = float(info.get("rss_after") or 0.0)
+            freed = float(info.get("cache_freed") or 0.0)
+            # 常驻内存的降幅才是「真正还给系统」的量；清掉的缓存大部分只是腾空在
+            # 进程内部给下一段复用，两个数字不能相加（2026-12-01 用户读不懂日志）。
+            back = max(0.0, before - after)
+            detail = (f"踢掉 {freed:.1f}G 旧帧（腾空给下一段复用）；" if freed > 0
+                      else "没找到执行缓存，只做了内存回收；")
+            print(f"[凤希AI] {label}已保存｜清理缓存：{detail}"
+                  f"进程内存 {before:.1f}G → {after:.1f}G，"
+                  f"实际还给系统 {back:.1f}G，耗时 {info.get('elapsed', 0):.1f}s")
+            if not info.get("trimmed"):
+                print("[凤希AI]   · 本次未能把空闲内存还给系统，下一段可能继续涨")
         else:
-            print(f"[凤希AI] {label}已保存｜自动清理完成")
+            print(f"[凤希AI] {label}已保存｜清理缓存完成")
         return True, True
     except Exception as e:
         print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
