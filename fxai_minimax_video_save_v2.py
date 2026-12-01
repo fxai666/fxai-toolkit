@@ -242,15 +242,13 @@ class FxAiMiniMaxVideoSaveV2:
                                "不勾 = 断开：删掉本段本该留的接点，下一段硬切（不影响上一段的接缝）。\n"
                                "接「影视剧场数据解析 / 场景加载器」的「场景续接」，按行跟着勾选走；\n"
                                "不接线 = 断开（默认不写续接帧）。"}),
-                "续接帧数": ("INT", {
-                    "default": 1, "min": 1, "max": 340, "step": 1,
-                    "tooltip": "本段末尾存几帧给下一段做接点（每段覆盖写 scene_relay/<段号+1>.pt）。\n"
-                               "取 1 就够：V2 只用最后 1 帧锚第 0 帧，1 帧约 12MB。\n"
-                               "调到 5 会自动对齐 17k+5，但文件会到 GB 级，白占盘。"}),
+                # 续帧固定 1 帧：读端只用最后一帧锚第 0 帧，多存无收益且白占盘
+                # （5 帧 .pt 约 2GB）。控件已移除（2026-12-01 用户定）。
+                # 清理缓存是代码内置行为，不对外暴露开关（2026-12-01 用户定死）。
             },
         }
 
-    def run(self, 图片序列, 视频序号, 音频, 保存目录="sucai", 场景续接=False, 续接帧数=1):
+    def run(self, 图片序列, 视频序号, 音频, 保存目录="sucai", 场景续接=False):
         if 图片序列 is None:
             return (图片序列, "", "")
 
@@ -258,8 +256,9 @@ class FxAiMiniMaxVideoSaveV2:
         target_dir = get_video_dir(save_subdir)
 
         # 全部帧进视频；过渡帧 = 整个图片序列的最后一帧（始终只返回一帧）
+        # 必须 clone！切片是 view，跟整段共享 storage，整段就永远释放不掉。
         video_images = 图片序列
-        过渡帧 = 图片序列[-1:]
+        过渡帧 = 图片序列[-1:].clone()
 
         video_path = save_video(
             images=video_images,
@@ -276,7 +275,8 @@ class FxAiMiniMaxVideoSaveV2:
             try:
                 from fxai_scene_relay import save_relay, clear_relay
                 if 场景续接:
-                    save_relay(图片序列, 音频, 视频序号, 24, 续接帧数, source=video_path)
+                    # count 不传 → save_relay 用 RELAY_FRAMES=1，只存末尾 1 帧
+                    save_relay(图片序列, 音频, 视频序号, 24, source=video_path)
                 else:
                     clear_relay(视频序号)
             except Exception as e:
@@ -286,6 +286,15 @@ class FxAiMiniMaxVideoSaveV2:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+
+        # 存完必定清：只踢执行缓存（帧张量）+ 清显存池，模型权重一律不碰。
+        # 同一轮 prompt 的缓存永不淘汰，不清跑十几段就顶穿容器内存被 OOM 杀掉。
+        # 无条件执行、无开关。
+        try:
+            from fxai_release_resources import release_after_save
+            release_after_save(index=视频序号)
+        except Exception as e:
+            print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
 
         if video_path and os.path.exists(video_path):
             try:

@@ -41,8 +41,8 @@ class FxAIGeneratorController:
                 "音频分段时长": ("LIST", {"forceInput": True}),
                 "过渡帧数": ("INT", {
                     "default": 9, "min": 1, "step": 1,
-                    "tooltip": "可填任意整数。作场景续接帧数时，保存节点会自动向下对齐到\n"
-                               "H3 合法网格 17k+5（5/22/39/56...）：1/5/9→5，25→22，50→39。"}),
+                    "tooltip": "段间过渡帧数，给帧生成器取末尾 N 帧做过渡。\n"
+                               "与场景续接无关：续接固定只存最后 1 帧锚第 0 帧。"}),
                 "采样次数": ("INT", {"default": 1, "min": 1,"max":2,"step":1}),
                 "自动关机": ("BOOLEAN", {"default": False}),
             }

@@ -36,34 +36,21 @@ class FxAiVideoSaveV1:
             },
             "optional": {
                 "音频": ("AUDIO",),
-                # 追加在最后：老工作流的 widgets_values 只有 3 个值，
-                # 第 4 个会取默认值 True，不会错位。
-                "保存后释放": ("BOOLEAN", {
-                    "default": True,
-                    "label_on": "释放",
-                    "label_off": "不释放",
-                    "tooltip": "保存完这一段就把模型和显存/内存全部放掉，再进下一轮循环。\n"
-                               "开着：每段峰值只占一份权重（约 35G），不会越跑越高。\n"
-                               "关掉：模型留在显存里跨段复用，单段更快，但内存会累积。",
-                }),
-                "完整清理间隔": ("INT", {
-                    "default": 5, "min": 0, "max": 100, "step": 1,
-                    "tooltip": "每隔几段做一次完整清理（多轮 gc + malloc_trim 把空闲堆还给系统）。\n"
-                               "默认 5：第 5、10、15…段过后清一次，防止跑久了内存顶到容器上限被 OOM。\n"
-                               "0 = 关闭，只做每段的普通释放。",
-                }),
+                # 清理缓存是代码内置行为，不对外暴露开关（2026-12-01 用户定死）。
             },
         }
 
-    def run(self, 图片序列, 视频序号=-1, 保存目录="sucai", 帧率FPS=24, 音频=None,
-            保存后释放=True, 完整清理间隔=5):
+    def run(self, 图片序列, 视频序号=-1, 保存目录="sucai", 帧率FPS=24, 音频=None):
         if 图片序列 is None:
             return (图片序列, "", "")
 
         save_subdir = (保存目录 or "sucai").strip() or "sucai"
         target_dir = get_video_dir(save_subdir)
 
-        过渡帧 = 图片序列[-1:]
+        # 必须 clone！切片是 view，跟整段 120 帧共享同一块 storage：
+        # 过渡帧要往下游传、要进缓存、要活到下一段，整段 5G 就一个字节都放不掉。
+        # 实测不 clone 时内存里是「6 段 6 块 5.05 GiB」，一段不少（2026-12-01）。
+        过渡帧 = 图片序列[-1:].clone()
 
         video_path = save_video(
             images=图片序列,
@@ -78,42 +65,15 @@ class FxAiVideoSaveV1:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-        # 本段存完就把这一轮占的模型/显存/内存全放掉，再进下一个循环。
-        # 只 del + empty_cache 是不够的：权重还 staged 在 pinned 内存里
-        # （实测一段 32.4G），循环 20 段就会叠成两份甚至三份。
-        #
-        # shrink_working_set 必须关掉！`SetProcessWorkingSetSize(-1,-1)` 会把进程
-        # 的工作集强行换出到页面文件，下一段再 stage 32.4G 时要从页面文件读回来 ——
-        # 实测「模型初始化」从 1 分 15 秒涨到 28 分 51 秒（2026-10-31 01:25）。
-        # 清显存 + 卸模型本身是快的，慢的是这个强制换出。
-        段号 = 视频序号 + 1 if 视频序号 >= 0 else 1
-        # 每 N 段兜底一次完整清理。普通释放只卸模型、清显存，glibc 的空闲堆还在
-        # 进程里，RSS 会一段涨 6~8G，十几段就顶穿容器内存被内核 OOM 整容器杀掉
-        # （2026-12-01 超分第 8 段，56G 上限，日志停在 decode 第 1 帧，无任何 traceback）。
-        是否完整清理 = bool(
-            完整清理间隔 and 完整清理间隔 > 0
-            and 视频序号 >= 0 and 段号 % 完整清理间隔 == 0
-        )
-
-        if 保存后释放 or 是否完整清理:
-            try:
-                from fxai_release_resources import release_resources
-                info = release_resources(unload_models=True, empty_cuda=True,
-                                         shrink_working_set=False,
-                                         deep=是否完整清理)
-                if 是否完整清理:
-                    if info and info.get("rss_before") is not None:
-                        print(f"[凤希AI] 第 {段号} 段已保存｜完整清理：常驻 "
-                              f"{info['rss_before']:.1f}G → {info['rss_after']:.1f}G"
-                              f"（归还 {info['rss_before'] - info['rss_after']:.1f}G，"
-                              f"trim={'ok' if info.get('trimmed') else 'n/a'}，"
-                              f"耗时 {info.get('elapsed', 0):.1f}s）")
-                    else:
-                        print(f"[凤希AI] 第 {段号} 段已保存｜完整清理完成")
-                else:
-                    print(f"[凤希AI] 第 {段号} 段已保存，显存与内存已释放")
-            except Exception as e:
-                print(f"[凤希AI] 保存后释放失败（不影响成片）：{type(e).__name__}: {e}")
+        # 存完必定清：帧张量缓存 + 显存池，模型权重一律不碰、跨段复用。
+        # 执行缓存会把每段帧张量原样留着（6.5G/段），同一轮 prompt 永不淘汰，
+        # 不清就一路涨到顶穿容器内存（2026-12-01 连崩三次，都停在第 8 段）。
+        # 无条件执行、无开关；模型卸载放在合并出片后由「凤希AI 释放资源」节点做。
+        try:
+            from fxai_release_resources import release_after_save
+            release_after_save(index=视频序号)
+        except Exception as e:
+            print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
 
         if video_path and os.path.exists(video_path):
             try:

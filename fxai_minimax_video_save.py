@@ -242,6 +242,7 @@ class FxAiMiniMaxVideoSave:
                     "default": "关闭",
                     "tooltip": "对输出音频用 FFmpeg afftdn 抑制稳态底噪/嘶声"}),
             },
+            # 清理缓存是代码内置行为，不对外暴露开关（2026-12-01 用户定死）。
         }
 
     def run(self, 图片序列, 目录, 生成帧数, 帧率FPS, 视频序号, 音频, 音频去噪="关闭"):
@@ -255,10 +256,11 @@ class FxAiMiniMaxVideoSave:
         # 视频 = 前 生成帧数 帧（不足则全部）
         video_images = 图片序列[:保存帧数]
         # 过渡帧列表 = 图片序列的最后 22 帧
-        过渡帧列表 = 图片序列[-22:]
+        # 必须 clone！切片是 view，跟整段共享 storage，整段就永远释放不掉。
+        过渡帧列表 = 图片序列[-22:].clone()
 
         # 过渡帧 = 整个图片序列的最后一帧（始终只返回一帧）
-        过渡帧 = 图片序列[-1:]
+        过渡帧 = 图片序列[-1:].clone()
 
         video_path = save_video(
             images=video_images,
@@ -282,6 +284,15 @@ class FxAiMiniMaxVideoSave:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+
+        # 存完必定清：只踢执行缓存（帧张量）+ 清显存池，模型权重一律不碰。
+        # 同一轮 prompt 的缓存永不淘汰，不清跑十几段就顶穿容器内存被 OOM 杀掉。
+        # 无条件执行、无开关。
+        try:
+            from fxai_release_resources import release_after_save
+            release_after_save(index=视频序号)
+        except Exception as e:
+            print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
 
         if video_path and os.path.exists(video_path):
             # 与图片/音频/合并一致：任务结果入库 + WS 广播通知

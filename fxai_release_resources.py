@@ -1,5 +1,4 @@
 import gc
-import os
 import sys
 import time
 
@@ -64,56 +63,172 @@ def _malloc_trim():
         return False
 
 
-def release_resources(unload_models=True, empty_cuda=True, shrink_working_set=True,
-                      deep=False):
+_OUTPUTS_CACHE = None
+
+
+_OUTPUTS_LOOKED = False
+
+
+def _comfy_outputs_cache():
+    """拿到 ComfyUI 执行器的节点输出缓存。
+
+    真实结构（ComfyUI execution.py）：
+        693:  self.caches = CacheSet(...)        ← PromptExecutor 上的属性叫 caches
+        149:  self.outputs = RAMPressureCache()  ← 缓存本体在 CacheSet 里
+    所以路径是 executor.caches.outputs，**不是** executor.outputs。
+    2026-12-01 第一版写成了 getattr(obj, "outputs")，PromptExecutor 上没这个属性，
+    直接拿到 None，整段强制清缓存形同没写（日志「清缓存 0.0G」就是这个原因）。
+
+    官方没暴露引用（main.py 里只是个局部变量 e），只能从 gc 里捞一次并记住。
+    捞不到不算错（ComfyUI 改内部结构时会这样），返回 None，清理退化成 gc +
+    malloc_trim，不会把流程搞挂；但会打一行提示，免得又静默失效。
+    """
+    global _OUTPUTS_CACHE, _OUTPUTS_LOOKED
+    if _OUTPUTS_CACHE is not None:
+        return _OUTPUTS_CACHE
+    if _OUTPUTS_LOOKED:
+        return None
+    _OUTPUTS_LOOKED = True
+    try:
+        import gc as _gc
+        for obj in _gc.get_objects():
+            if type(obj).__name__ != "PromptExecutor":
+                continue
+            # 新版：executor.caches.outputs；旧版兜底：executor.outputs
+            holder = getattr(obj, "caches", None)
+            cand = getattr(holder, "outputs", None) if holder is not None \
+                else getattr(obj, "outputs", None)
+            if cand is not None and hasattr(cand, "ram_release"):
+                _OUTPUTS_CACHE = cand
+                print(f"[凤希AI] 已接上 ComfyUI 执行缓存（{type(cand).__name__}），"
+                      f"完整清理可以直接淘汰当前 prompt 的输出")
+                return cand
+        print("[凤希AI] 未找到 ComfyUI 执行缓存，完整清理退化为 gc + malloc_trim")
+    except Exception as e:
+        print(f"[凤希AI] 查找执行缓存出错：{type(e).__name__}: {e}")
+    return None
+
+
+def _avail_bytes():
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except Exception:
+        pass
+    return 0
+
+
+def _free_comfy_cache(free_gib=40.0):
+    """踢掉 ComfyUI 执行缓存里「当前这一轮 prompt」的节点输出。
+
+    为什么必须手动踢 —— RAMPressureCache.ram_release() 第一道筛选就是：
+        if not free_active and self.used_generation[key] == self.generation:
+            continue
+    当前这一轮 prompt 用过的缓存永远不淘汰。分段循环 10 段跑在**同一个 prompt**
+    里（日志里 "Prompt executed in" 只在最后出现一次），于是每段的源帧（1.3G）
+    和超分输出帧（5.2G）就这么一段一段攒着，56G 一到就被内核 OOM 整容器杀掉。
+    2026-12-01 连崩两次，两次都停在第 8 段、日志无 traceback。
+
+    注：--cache-none 救不了这个场景，它只在 prompt 结束时清缓存；而我们是
+    prompt 内部循环，等不到那个时机。只有 free_active=True 能突破那层保护。
+
+    :return: 实际释放的 GiB（拿不到缓存就返回 0）
+    """
+    cache = _comfy_outputs_cache()
+    if cache is None:
+        return 0.0
+    try:
+        target = _avail_bytes() + int(free_gib * 1073741824)
+        freed = cache.ram_release(target, free_active=True)
+        return (freed or 0) / 1073741824.0
+    except Exception:
+        return 0.0
+
+
+def release_resources(unload_models=True, empty_cuda=True, deep=False):
     """释放显存 / 内存。全包唯一的实现，各个清理节点都调它。
 
-    :param unload_models: 卸载 ComfyUI 里所有已加载的模型
-    :param empty_cuda: 清 CUDA 显存池 + IPC 句柄
-    :param shrink_working_set: Windows 上把进程工作集还给系统（分段循环里必须关）
-    :param deep: 完整清理。多轮 gc + malloc_trim 把空闲堆还给系统，
-                 用于「跑 N 段之后的兜底」，见 fxai_video_save 的完整清理间隔。
+    真正治「跑久了内存一路涨」的只有三步，顺序不能换：
+        踢执行缓存  →  gc 回收  →  malloc_trim 还堆
+    只踢不回收，对象还在堆里、RSS 照涨；只回收不还堆，glibc 攥着不放，内核照样按
+    RSS 记账。实测踢掉 32.5G、还堆 26.2G，常驻 35.1G → 8.9G。
 
-    :return: {"rss_before", "rss_after", "trimmed"}，取不到就是 None，调用方可忽略。
+    其余两步是显存管理，跟内存那条链无关：卸模型（放权重）、清显存池。
+
+    :param unload_models: 卸掉已加载的模型，把权重显存也放出来
+                         （MiniMax 走 False，权重跨段常驻不重载）
+    :param empty_cuda: 清 CUDA 显存池 + IPC 句柄
+    :param deep: 走上面那条内存三步链。三个保存节点每次存完都会走（无条件）。
+    :return: {"rss_before", "rss_after", "trimmed", "cache_freed", "elapsed"}
     """
     rss_before = _rss_gib() if deep else None
     t0 = time.time() if deep else 0.0
 
-    # 1. ComfyUI 缓存清理
-    comfy.model_management.soft_empty_cache()
-
-    # 2. 卸载模型
+    # —— 显存侧：模型只在合并后的全局节点卸；段间只清显存池，不动权重 ——
     if unload_models:
         comfy.model_management.unload_all_models()
-
-    # 3. 清空 CUDA 显存
     if empty_cuda and torch.cuda.is_available():
+        comfy.model_management.soft_empty_cache()
         torch.cuda.synchronize()
         torch.cuda.empty_cache()
         torch.cuda.ipc_collect()
 
-    # 4. Python 内存垃圾回收（deep 多跑两轮，先把循环引用清干净再交给 libc）
-    gc.collect()
+    # —— 内存侧三步，顺序不能换 ——
+    cache_freed = _free_comfy_cache() if deep else 0.0    # 1. 断引用
+    gc.collect()                                          # 2. 回收对象
     if deep:
         gc.collect()
-        gc.collect()
-
-    # 5. 空闲堆还给系统 —— 必须排在所有释放动作之后，否则刚 trim 完又分配回去
-    trimmed = _malloc_trim() if deep else False
-
-    # 6. Windows 虚拟内存释放（deep 时强制跳过，避免下一段从页面文件读回来）
-    if shrink_working_set and not deep and os.name == "nt":
-        try:
-            import ctypes
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            handle = kernel32.GetCurrentProcess()
-            kernel32.SetProcessWorkingSetSize(handle, -1, -1)
-        except Exception:
-            pass
+    trimmed = _malloc_trim() if deep else False            # 3. 还堆给内核
 
     rss_after = _rss_gib() if deep else None
     return {"rss_before": rss_before, "rss_after": rss_after, "trimmed": trimmed,
+            "cache_freed": cache_freed,
             "elapsed": (time.time() - t0) if deep else 0.0}
+
+
+def release_after_save(index=-1):
+    """保存节点存完之后的统一清理。三个视频保存节点共用这一份，别各写各的。
+
+    🔴 **无条件执行**：只要保存节点跑完就立刻做完整清理，没有开关、没有判断。
+    用户 2026-12-01 定死：清理是代码自带行为，不对外暴露控件。
+
+    为什么必须清：ComfyUI 的执行缓存会把每段的节点输出原样留着（超分后 5.2G +
+    源帧 1.3G = 6.5G/段），而 RAMPressureCache 有条铁律 ——
+        if not free_active and self.used_generation[key] == self.generation: continue
+    同一轮 prompt 用过的缓存永不淘汰。分段循环 10 段全在一个 prompt 里
+    （"Prompt executed in" 只在最后出现一次），于是缓存一路攒到撞穿容器内存上限，
+    被内核 OOM 整容器杀掉（2026-12-01 连崩三次，三次都停在第 8 段、无 traceback）。
+    实测每段清一次只多 4.2 秒，第 5 段能把常驻 35.1G 砸回 8.9G，第 10 段 33.4G→7.3G。
+
+    缓存对这种循环没有任何收益：每段帧区间不同，上游必然重算，命中率 0，留着只占内存。
+
+    段间只清「帧张量缓存 + 显存池」，**绝不卸模型**。模型权重跨段复用，
+    整个流程跑完、合并出片之后才由末尾的「凤希AI 释放资源」节点统一卸载。
+
+    :param index: 当前段索引，就是节点里现成的「视频序号」；只用于日志，不影响是否清理
+    :return: (是否做了清理, 是否属于完整清理) —— 正常路径恒为 (True, True)
+    """
+    段号 = index + 1 if index >= 0 else None
+    label = f"第 {段号} 段" if 段号 else "本次"
+    try:
+        # unload_models 恒为 False：分段循环里不碰模型权重，这是硬规矩。
+        # empty_cuda 恒为 True：显存池里的碎片不是模型，清掉没有损失。
+        info = release_resources(unload_models=False, empty_cuda=True, deep=True)
+        if info.get("rss_before") is not None:
+            print(f"[凤希AI] {label}已保存｜自动清理：常驻 "
+                  f"{info['rss_before']:.1f}G → {info['rss_after']:.1f}G"
+                  f"（清缓存 {info.get('cache_freed', 0):.1f}G，"
+                  f"归还堆 {info['rss_before'] - info['rss_after']:.1f}G，"
+                  f"trim {'ok' if info.get('trimmed') else '跳过'}，"
+                  f"耗时 {info.get('elapsed', 0):.1f}s）")
+        else:
+            print(f"[凤希AI] {label}已保存｜自动清理完成")
+        return True, True
+    except Exception as e:
+        print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
+        return False, True
 
 
 class FxAiReleaseResources:
