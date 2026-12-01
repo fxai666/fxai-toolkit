@@ -19,6 +19,9 @@ VIDEO_EXTENSIONS = ('.mp4', '.avi', '.mov', '.mkv', '.flv', '.wmv', '.mpeg', '.m
 H3_FPS = 24
 AUDIO_SAMPLE_RATE = 44100
 
+# 这些「目标模型」不做末段合并：填多少秒就切多少秒，末段剩多少算多少
+NO_TAIL_MERGE_MODELS = {"超分", "upscale", "vsr"}
+
 
 def align_down_h3(frames):
     """最大的 17k+5 <= frames（MiniMax H3 合法帧数网格）。"""
@@ -121,7 +124,13 @@ def build_frame_segments(total_frames, fps, keyframes, skip_initial, include_tai
         cursor += take
 
     # 末段太短并入前一段（阈值和音频分段器V2一致：>10 秒按 5 秒，否则 3 秒）
-    threshold = (5.0 if avg_dur > 10.0 else 3.0) * fps
+    # 「超分」模型把阈值设成 0：末段有多少帧算多少帧，永远不并。
+    # 并进去会把那一段拉长，显存峰值按合并后的长度算（5 秒变 8 秒），
+    # 短片还会被并成「整片一段」，反而更容易爆显存。
+    if str(model or "").strip().lower() in NO_TAIL_MERGE_MODELS:
+        threshold = 0
+    else:
+        threshold = (5.0 if avg_dur > 10.0 else 3.0) * fps
     if len(out) >= 2 and out[-1][1] <= threshold:
         prev_start, prev_count = out[-2]
         out[-2] = (prev_start, prev_count + out[-1][1])
