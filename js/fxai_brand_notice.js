@@ -29,6 +29,10 @@ const DEFAULT_CONFIG = {
         { label: "迅雷网盘", url: "https://pan.xunlei.com/s/VOm0BR-N1g-SuFr_RceCmVKzA1?pwd=qnc3", color: "#38bdf8" },
         { label: "百度网盘", url: "https://pan.baidu.com/s/1xt_93bsji6g76pvWZt4GZw?pwd=7r73", color: "#60a5fa" },
     ],
+    // 本机内置页面入口（与下载渠道同一行排在后面）：url 以 / 开头 = 同源，自动补当前访问地址
+    tools: [
+        { label: "资产管理", url: "/fxweb", color: "#8b5cf6", title: "打开内置资产库（素材管理页面）" },
+    ],
     wechat: "微信 fxai168",
     channel: "视频号 凤希AI",
     notice: "授权：个人/学习觉得有用欢迎任意金额赞助；商用/对外交付须先获得授权，金额任意、付款即生效；使用我方镜像或任意渠道付费即视为授权。",
@@ -233,27 +237,49 @@ app.registerExtension({
                 "打开凤希AI全自动化创作体系介绍", "linear-gradient(90deg,#8b5cf6,#c026d3)");
             linkRow.appendChild(tutorialEl); linkRow.appendChild(systemEl);
 
-            // 下载渠道按钮行（三选一）
+            // 下载渠道按钮行（三选一）+ 本机内置页面入口（资产管理等），同一行并排
             const dlRow = document.createElement("div");
             dlRow.style.cssText = cssText([
                 "display:flex", "gap:6px", "justify-content:center",
             ]);
             const dlBtns = [];
-            for (const d of DEFAULT_CONFIG.downloads || []) {
+            function makeRowBtn(label, url, color, title) {
                 const b = document.createElement("a");
-                b.textContent = d.label;
-                b.href = d.url;
+                b.textContent = label;
+                b.href = url;
                 b.target = "_blank";
                 b.rel = "noopener noreferrer";
-                b.title = "打开" + d.label + "下载";
+                b.title = title;
                 b.style.cssText = cssText([
-                    "flex:1", "text-align:center", "font-size:11px", "font-weight:700",
+                    "flex:1", "min-width:0", "text-align:center", "font-size:11px", "font-weight:700",
                     "color:#fff", "text-decoration:none", "padding:6px 4px", "border-radius:6px",
-                    "background:" + d.color, "opacity:.92",
+                    "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
+                    "background:" + color, "opacity:.92",
                 ]);
                 clickable(b);
                 dlRow.appendChild(b);
                 dlBtns.push(b);
+                return b;
+            }
+            for (const d of DEFAULT_CONFIG.downloads || []) {
+                makeRowBtn(d.label, d.url, d.color, "打开" + d.label + "下载");
+            }
+            // 本机页面：以 / 开头视为同源，用当前访问地址拼（换端口/换机器都不用改配置）
+            // 并把当前域名/端口作为 ?srv= 带过去：资产页按「?srv= → 上次选的地址 → 同源」取值，
+            // 不带的话用户上次连过别的机器（本机/别的云机）就会打开那台，而不是当前这台。
+            for (const t of DEFAULT_CONFIG.tools || []) {
+                const raw = String(t.url || "");
+                let abs;
+                if (/^https?:\/\//i.test(raw)) {
+                    abs = raw;
+                } else {
+                    const origin = /^https?:/i.test(window.location.origin || "") ? window.location.origin : "";
+                    abs = origin + (raw.startsWith("/") ? raw : "/" + raw);
+                    if (origin) {
+                        abs += (abs.indexOf("?") >= 0 ? "&" : "?") + "srv=" + encodeURIComponent(origin);
+                    }
+                }
+                makeRowBtn(t.label, abs, t.color, t.title || ("打开" + t.label));
             }
 
             // 连接信息行
