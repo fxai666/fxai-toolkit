@@ -741,6 +741,27 @@
   }
   function basename(p) { return String(p || "").split("/").pop(); }
 
+  /* 只有「视频分镜」才换算镜头序号：000.mp4 → 镜头一.mp4（从 0 起，显示时 +1）。
+     图片（000.png）、目录（000）、4 位及以上（0001.mp4 / 2024.mp4）一律保持原名。
+     这里只换显示名：磁盘文件名、接口路径、重命名/移动/删除全用真实名，绝不变。 */
+  var VIDEO_EXTS = { mp4: 1, webm: 1, mov: 1, mkv: 1, avi: 1, m4v: 1, flv: 1, wmv: 1, mpg: 1, mpeg: 1, ts: 1 };
+  var CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+  function cnNum(n) {
+    if (!isFinite(n) || n > 999) return String(n);   // 999 号镜头之后的数量用阿拉伯数字兜底
+    if (n < 10) return CN_DIGITS[n];
+    if (n < 20) return "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
+    if (n < 100) return CN_DIGITS[Math.floor(n / 10)] + "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
+    var h = Math.floor(n / 100), r = n % 100;
+    return CN_DIGITS[h] + "百" + (r ? (r < 10 ? "零" + CN_DIGITS[r] : cnNum(r)) : "");
+  }
+  function shotLabel(name) {
+    var s = String(name == null ? "" : name);
+    var m = /^(\d{3})(\.[^.\/]+)?$/.exec(s);
+    if (!m || !m[2]) return s;
+    if (!VIDEO_EXTS[m[2].slice(1).toLowerCase()]) return s;
+    return "镜头" + cnNum(parseInt(m[1], 10) + 1) + m[2];
+  }
+
   /* ============================ 服务器地址 ============================ */
   /* 页面默认连「自己所在的这台 ComfyUI」；填别的地址就连过去（云机 / 另一台机器）。
      页面上所有请求都拼这个 base，换机器不用改浏览器地址栏。
@@ -1038,7 +1059,7 @@
       esc(meta.label) + "</div>" +
       '<div class="ovn">' + fileN + ' <span style="font-size:12px;font-weight:500;color:var(--ink3)">个文件</span></div>' +
       '<div class="ovs">' + esc(meta1.join(" · ")) + "</div>" +
-      (samples.length ? '<div class="ovsub" title="前几个子目录">' + esc(samples.join(" · ")) + "…</div>" : "") +
+      (samples.length ? '<div class="ovsub" title="前几个子目录">' + esc(samples.map(shotLabel).join(" · ")) + "…</div>" : "") +
       '<span class="enter">进入<svg class="ico" style="width:12px;height:12px"><use href="#i-chevron"/></svg></span></div>';
   }
 
@@ -1131,7 +1152,7 @@
     }
     return '<div class="card' + (sel ? " sel" : "") + '" data-path="' + esc(it.path) + '" data-dir="' + (it.is_dir ? 1 : 0) + '">' +
       thumbHtml(it) + cardOpsHtml(it, sel) +
-      '<div class="info"><div class="fname" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
+      '<div class="info"><div class="fname" title="' + esc(it.name) + '">' + esc(shotLabel(it.name)) + "</div>" +
       metaLine + "</div></div>";
   }
 
@@ -1141,7 +1162,7 @@
     var kindName = it.is_dir ? "文件夹" : ({ image: "图片", video: "视频", audio: "音频", text: "文本" }[it.kind] || "文件");
     return '<div class="row' + (sel ? " sel" : "") + '" data-path="' + esc(it.path) + '" data-dir="' + (it.is_dir ? 1 : 0) + '">' +
       '<div class="rcheck' + (sel ? " on" : "") + '" data-op="pick"><svg class="ico"><use href="#i-check"/></svg></div>' +
-      '<div class="rn"><svg class="ico"><use href="#' + icon + '"/></svg><span title="' + esc(it.name) + '">' + esc(it.name) + "</span></div>" +
+      '<div class="rn"><svg class="ico"><use href="#' + icon + '"/></svg><span title="' + esc(it.name) + '">' + esc(shotLabel(it.name)) + "</span></div>" +
       '<div class="rd">' + kindName + "</div>" +
       '<div class="rd">' + (it.is_dir ? (it.count + " 项") : esc(it.size_str)) + "</div>" +
       '<div class="ro"><button class="btn mini" data-op="menu" title="更多操作">' +
@@ -1154,7 +1175,7 @@
   function dirRowHtml(it) {
     var sel = !!state.sel[it.path];
     return '<div class="dirrow' + (sel ? " sel" : "") + '" data-path="' + esc(it.path) + '" data-dir="1" title="进入 /' + esc(it.path) + '">' +
-      '<span class="dn">' + esc(it.name) + "</span>" +
+      '<span class="dn" title="' + esc(it.name) + '">' + esc(shotLabel(it.name)) + "</span>" +
       '<span class="dc">' + (it.count || 0) + " 项</span>" +
       '<button class="dops" data-op="menu" title="更多操作"><svg class="ico" style="width:14px;height:14px"><use href="#i-dots"/></svg></button>' +
       "</div>";
@@ -1438,7 +1459,7 @@
     if (!it) return;
     menuItem = it;
     var m = $("ctxmenu");
-    var html = '<div class="mhead">' + esc(it.name) + "</div>" +
+    var html = '<div class="mhead" title="' + esc(it.name) + '">' + esc(shotLabel(it.name)) + "</div>" +
       '<button data-mi="open"><svg class="ico"><use href="#' + (it.is_dir ? "i-open" : "i-play") + '"/></svg>' +
       (it.is_dir ? "打开文件夹" : "预览") + "</button>" +
       (it.is_dir ? "" : '<button data-mi="dl"><svg class="ico"><use href="#i-download"/></svg>下载</button>') +
@@ -1613,7 +1634,7 @@
   }
 
   function doDelete(paths) {
-    var names = paths.slice(0, 3).map(function (p) { return esc(basename(p)); }).join("、");
+    var names = paths.slice(0, 3).map(function (p) { return esc(shotLabel(basename(p))); }).join("、");
     var more = paths.length > 3 ? " 等 " + paths.length + " 项" : "";
     confirmDlg("删除确认",
       "<div class=\"warn\">将把 <b>" + names + more + "</b> 移入回收站。</div>" +
@@ -1837,7 +1858,7 @@
   function openMove(paths) {
     state.movePaths = paths;
     state.movePath = state.path;
-    $("mvCount").textContent = paths.length > 1 ? paths.length + " 项" : basename(paths[0]);
+    $("mvCount").textContent = paths.length > 1 ? paths.length + " 项" : shotLabel(basename(paths[0]));
     renderMoveList();
     show("mMove");
   }
@@ -1860,7 +1881,7 @@
       }
       dirs.forEach(function (it) {
         h += '<div class="diritem" data-p="' + esc(it.path) + '">' +
-          '<svg class="ico"><use href="#i-folder"/></svg><span>' + esc(it.name) + "</span>" +
+          '<svg class="ico"><use href="#i-folder"/></svg><span title="' + esc(it.name) + '">' + esc(shotLabel(it.name)) + "</span>" +
           '<span class="leaf">' + it.count + " 项</span></div>";
       });
       $("mvList").innerHTML = h;
@@ -1917,7 +1938,8 @@
     if (!it) return;
     stopStageMedia();
     state.prev = it;
-    $("pvName").textContent = it.name;
+    $("pvName").textContent = shotLabel(it.name);
+    $("pvName").title = it.name;
     var stage = $("pvStage");
     if (it.kind === "image") {
       stage.innerHTML = '<img src="' + fileUrl(it.path) + '" alt="">';
@@ -1925,7 +1947,7 @@
       stage.innerHTML = '<video src="' + fileUrl(it.path) + '" controls autoplay playsinline></video>';
     } else if (it.kind === "audio") {
       stage.innerHTML = '<div class="aud"><svg class="ico"><use href="#i-audio"/></svg>' +
-        '<div style="font-size:13px;margin-bottom:14px;word-break:break-all">' + esc(it.name) + "</div>" +
+        '<div style="font-size:13px;margin-bottom:14px;word-break:break-all">' + esc(shotLabel(it.name)) + "</div>" +
         '<audio controls autoplay src="' + fileUrl(it.path) + '"></audio></div>';
     } else if (it.kind === "text") {
       stage.innerHTML = '<pre>加载中…</pre>';
@@ -1939,7 +1961,7 @@
     } else {
       stage.innerHTML = '<div class="aud"><svg class="ico"><use href="#i-file"/></svg>' +
         '<div style="font-size:13px;margin-bottom:6px">这类文件不支持预览</div>' +
-        '<div style="font-size:12px;color:#8b93b8;margin-bottom:16px">' + esc(it.name) + "</div>" +
+        '<div style="font-size:12px;color:#8b93b8;margin-bottom:16px">' + esc(shotLabel(it.name)) + "</div>" +
         '<a class="btn primary" href="' + dlUrl(it.path) + '" style="color:#fff;border-color:transparent">下载文件</a></div>';
     }
     $("pvMeta").innerHTML = '<span>' + esc(it.path) + "</span><span class=\"sp\">·</span><span>" +
@@ -1992,7 +2014,7 @@
           '<svg class="ico" style="width:18px;height:18px;color:#a9b0cf"><use href="#' +
           (it.is_dir ? "i-folder" : ({ image: "i-image", video: "i-video", audio: "i-audio", text: "i-text" }[kindOfName(it.name)] || "i-file")) +
           '"/></svg>' +
-          '<div class="ti"><div class="tn">' + esc(it.name) + "</div>" +
+          '<div class="ti" title="' + esc(it.name) + '"><div class="tn">' + esc(shotLabel(it.name)) + "</div>" +
           '<div class="tm">原位置 /' + esc(it.rel) + " · " + esc(it.deleted_str) + " · " + esc(it.size_str) + "</div></div>" +
           '<button class="btn mini" data-act="restore">恢复</button>' +
           '<button class="btn mini danger" data-act="purge">彻底删除</button></div>';
