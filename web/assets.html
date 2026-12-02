@@ -978,6 +978,10 @@
     });
     return api("/fxweb/api/list?" + query).then(function (d) {
       state.data = d;
+      // 接口可能对特定目录强制排序（merged 按生成时间倒序），界面按接口回显
+      if (!d.search && d.sort && d.order) {
+        state.sort = d.sort; state.order = d.order; syncSortUI();
+      }
       // 根目录的目录清单就是顶层分类，缓存下来供面包屑上的分类标签使用
       if (state.path === "" && !d.search && (d.dirs || []).length) {
         state.tops = d.dirs.map(function (x) { return x.name; });

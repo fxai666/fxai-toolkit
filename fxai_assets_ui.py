@@ -109,11 +109,20 @@ async def api_list(request):
         if keyword:
             data = core.search_all(rel, keyword, _q(request, "type"))
             return _json({"path": core.clean_rel(rel), "search": keyword, **data})
+        sort = _q(request, "sort", "name")
+        order = _q(request, "order", "asc")
+        # merged 是「合并成片」的固定落点：只对这个目录，接口一律按文件生成
+        # （修改）时间倒序返回，最新的成片排最前；前端传什么排序参数都不覆盖。
+        clean = core.clean_rel(rel)
+        if clean.rstrip("/").split("/")[-1] == "merged":
+            sort, order = "time", "desc"
         data = core.list_dir(
             rel, "", _q(request, "type"),
-            _q(request, "sort", "name"), _q(request, "order", "asc"),
+            sort, order,
             _q(request, "page", "1"), _q(request, "size", "60"),
         )
+        data["sort"] = sort
+        data["order"] = order
         return _json(data)
     except ValueError as exc:
         return _err(exc, 400)
