@@ -741,7 +741,7 @@
   }
   function basename(p) { return String(p || "").split("/").pop(); }
 
-  /* 只有「视频分镜」才换算镜头序号：000.mp4 → 镜头一.mp4（从 0 起，显示时 +1）。
+  /* 只有「视频分镜」才换算镜头序号：000.mp4 → 镜一.mp4（从 0 起，显示时 +1）。
      图片（000.png）、目录（000）、4 位及以上（0001.mp4 / 2024.mp4）一律保持原名。
      这里只换显示名：磁盘文件名、接口路径、重命名/移动/删除全用真实名，绝不变。 */
   var VIDEO_EXTS = { mp4: 1, webm: 1, mov: 1, mkv: 1, avi: 1, m4v: 1, flv: 1, wmv: 1, mpg: 1, mpeg: 1, ts: 1 };
@@ -759,7 +759,7 @@
     var m = /^(\d{3})(\.[^.\/]+)?$/.exec(s);
     if (!m || !m[2]) return s;
     if (!VIDEO_EXTS[m[2].slice(1).toLowerCase()]) return s;
-    return "镜头" + cnNum(parseInt(m[1], 10) + 1) + m[2];
+    return "镜" + cnNum(parseInt(m[1], 10) + 1) + m[2];
   }
 
   /* ============================ 服务器地址 ============================ */
