@@ -905,18 +905,22 @@
     });
   }
 
-  function fileUrl(p) {
-    var u = SRV.abs("/fxweb/api/file?path=" + enc(p));
+  /* 资源 URL 带文件修改时间做版本号：文件没动 → URL 不变 → 继续吃浏览器缓存（省流量）；
+     同名文件被重新生成覆盖 → mtime 变 → URL 变 → 浏览器重新取到最新。
+     v 可选，不传时行为跟以前一样（向下兼容）。 */
+  function ver(v) { return v ? "&v=" + enc(v) : ""; }
+  function fileUrl(p, mt) {
+    var u = SRV.abs("/fxweb/api/file?path=" + enc(p) + ver(mt));
     if (state.token) u += "&token=" + enc(state.token);
     return u;
   }
-  function thumbUrl(p) {
-    var u = SRV.abs("/fxweb/api/thumb?path=" + enc(p) + "&w=520");
+  function thumbUrl(p, mt) {
+    var u = SRV.abs("/fxweb/api/thumb?path=" + enc(p) + "&w=520" + ver(mt));
     if (state.token) u += "&token=" + enc(state.token);
     return u;
   }
-  function dlUrl(p, inline) {
-    var u = SRV.abs((inline ? "/fxweb/api/file?path=" : "/fxweb/api/download?path=") + enc(p));
+  function dlUrl(p, inline, mt) {
+    var u = SRV.abs((inline ? "/fxweb/api/file?path=" : "/fxweb/api/download?path=") + enc(p) + ver(mt));
     if (state.token) u += "&token=" + enc(state.token);
     return u;
   }
@@ -1100,12 +1104,12 @@
         '<span style="color:' + col + ';font-weight:600">' + (top ? esc(top.label) : "文件夹") + "</span></div></div>";
     }
     if (it.kind === "image") {
-      return '<div class="thumb"><img loading="lazy" src="' + thumbUrl(it.path) + '" alt="" ' +
+      return '<div class="thumb"><img loading="lazy" src="' + thumbUrl(it.path, it.mtime) + '" alt="" ' +
         'onerror="this.style.display=\'none\'">' +
         '<span class="badge">' + esc(it.ext || "img") + "</span></div>";
     }
     if (it.kind === "video") {
-      return '<div class="thumb"><video src="' + fileUrl(it.path) + '#t=0.6" preload="metadata" muted playsinline></video>' +
+      return '<div class="thumb"><video src="' + fileUrl(it.path, it.mtime) + '#t=0.6" preload="metadata" muted playsinline></video>' +
         '<span class="badge">' + esc(it.ext || "video") + "</span>" +
         '<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;' +
         'text-shadow:0 1px 6px rgba(0,0,0,.5);pointer-events:none"><svg class="ico" style="width:34px;height:34px;opacity:.9">' +
@@ -1449,7 +1453,7 @@
     var paths = Object.keys(state.sel);
     var files = paths.filter(function (p) { var it = state.sel[p]; return it && !it.is_dir; });
     if (!files.length) { toast("选中的都是文件夹，不能直接下载", "err"); return; }
-    files.forEach(function (p, i) { setTimeout(function () { location.href = dlUrl(p); }, i * 400); });
+    files.forEach(function (p, i) { var it = state.sel[p]; setTimeout(function () { location.href = dlUrl(p, false, it && it.mtime); }, i * 400); });
     toast("开始下载 " + files.length + " 个文件", "ok");
   });
 
@@ -1489,7 +1493,7 @@
     closeMenu();
     if (!it) return;
     if (mi === "open") { it.is_dir ? go(it.path) : preview(it); return; }
-    if (mi === "dl") { location.href = dlUrl(it.path); return; }
+    if (mi === "dl") { location.href = dlUrl(it.path, false, it.mtime); return; }
     if (mi === "pick") { toggleSel(it.path, it); return; }
     if (mi === "rename") { doRename(it); return; }
     if (mi === "move") { openMove([it.path]); return; }
@@ -1942,13 +1946,13 @@
     $("pvName").title = it.name;
     var stage = $("pvStage");
     if (it.kind === "image") {
-      stage.innerHTML = '<img src="' + fileUrl(it.path) + '" alt="">';
+      stage.innerHTML = '<img src="' + fileUrl(it.path, it.mtime) + '" alt="">';
     } else if (it.kind === "video") {
-      stage.innerHTML = '<video src="' + fileUrl(it.path) + '" controls autoplay playsinline></video>';
+      stage.innerHTML = '<video src="' + fileUrl(it.path, it.mtime) + '" controls autoplay playsinline></video>';
     } else if (it.kind === "audio") {
       stage.innerHTML = '<div class="aud"><svg class="ico"><use href="#i-audio"/></svg>' +
         '<div style="font-size:13px;margin-bottom:14px;word-break:break-all">' + esc(shotLabel(it.name)) + "</div>" +
-        '<audio controls autoplay src="' + fileUrl(it.path) + '"></audio></div>';
+        '<audio controls autoplay src="' + fileUrl(it.path, it.mtime) + '"></audio></div>';
     } else if (it.kind === "text") {
       stage.innerHTML = '<pre>加载中…</pre>';
       api("/fxweb/api/text?path=" + enc(it.path)).then(function (d) {
@@ -1962,14 +1966,14 @@
       stage.innerHTML = '<div class="aud"><svg class="ico"><use href="#i-file"/></svg>' +
         '<div style="font-size:13px;margin-bottom:6px">这类文件不支持预览</div>' +
         '<div style="font-size:12px;color:#8b93b8;margin-bottom:16px">' + esc(shotLabel(it.name)) + "</div>" +
-        '<a class="btn primary" href="' + dlUrl(it.path) + '" style="color:#fff;border-color:transparent">下载文件</a></div>';
+        '<a class="btn primary" href="' + dlUrl(it.path, false, it.mtime) + '" style="color:#fff;border-color:transparent">下载文件</a></div>';
     }
     $("pvMeta").innerHTML = '<span>' + esc(it.path) + "</span><span class=\"sp\">·</span><span>" +
       esc(it.size_str) + "</span><span class=\"sp\">·</span><span>" + esc(it.mtime_str) + "</span>";
     show("mPrev");
   }
   $("pvDownload").addEventListener("click", function () {
-    if (state.prev) location.href = dlUrl(state.prev.path);
+    if (state.prev) location.href = dlUrl(state.prev.path, false, state.prev.mtime);
   });
   $("pvDelete").addEventListener("click", function () {
     var it = state.prev;
