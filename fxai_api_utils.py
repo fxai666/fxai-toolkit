@@ -30,6 +30,17 @@ except Exception as _relay_import_error:
 
     relay_ensure_api = relay_delete_api = relay_status_api = _relay_unavailable
 
+# 经验分享接口：handler 在业务模块里，这里统一注册路由
+try:
+    from fxai_experience_share import articles_latest_api
+except Exception as _exp_import_error:
+    print(f"[fxai] 经验分享接口模块加载失败：{_exp_import_error}")
+
+    async def _articles_unavailable(request):
+        return web.json_response({"ok": False, "articles": [], "note": "经验分享模块未加载"}, status=503)
+
+    articles_latest_api = _articles_unavailable
+
 app = PromptServer.instance.app
 
 # ===================== CORS中间件（绕过 ComfyUI 的 origin_only 检查） =====================
@@ -2253,6 +2264,9 @@ try:
     PromptServer.instance.routes.post("/fxai/scene-relay/ensure")(relay_ensure_api)
     PromptServer.instance.routes.post("/fxai/scene-relay/delete")(relay_delete_api)
     PromptServer.instance.routes.get("/fxai/scene-relay/status")(relay_status_api)
+
+    # 经验分享：最新公众号文章列表（凭据留在后端，前端只读标题/摘要/链接）
+    PromptServer.instance.routes.get("/fxai/articles/latest")(articles_latest_api)
 
     # 任务查询
     PromptServer.instance.routes.post("/fxai/tasks/result")(task_query)

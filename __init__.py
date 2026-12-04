@@ -180,6 +180,7 @@ NODE_REGISTRY = [
     ("FxAiImagePreview",          "fxai_image_preview",         "凤希AI - 图片预览"),
     ("FxAiBrandNotice",           "fxai_brand_notice",          "凤希AI - 信息公示中心"),
     ("FxAiHelpGuide",             "fxai_help_guide",            "凤希AI - 使用帮助（新手必看）"),
+    ("FxAiExperienceShare",       "fxai_experience_share",      "凤希AI - 经验分享（最新干货）"),
     ("FxAiReleaseResources",      "fxai_release_resources",     "凤希AI - 释放资源"),
     ("FxAiGetImagePath",          "fxai_get_image_path",        "凤希AI - 获取图片路径"),
     ("FxAiStrToNumber",           "fxai_str_to_number",         "凤希AI - 字符串转数字"),

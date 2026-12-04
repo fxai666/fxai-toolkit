@@ -1,0 +1,122 @@
+[
+  {
+    "title": "MiniMax H3 干货分享：字幕条和画外音，一次治住",
+    "digest": "H3 会在画面里自己画对白字幕，还会让画外音把画内人的嘴说动。病根是同一个：它拿到台词要做两个判断——声音归谁、字要不要显示。解法是把答案写进摘要末句，再用八条门禁在提交前拦住。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685397191&idx=1&sn=9d9b51e88fabcbb0a1cc6ae41e870639&chksm=be0a5f02897dd614e4dbb0cc9b5436c44d6226c0e349062357ba81d04b2e5b1d0f8581278b17#rd",
+    "date": "2026-12-04"
+  },
+  {
+    "title": "仙宫云新手入门：打开实例，先花三分钟看这块面板",
+    "digest": "第一次开实例别急着点运行。画布上这块「使用帮助」有五个入口：新手第一步、工作流教程、全自动创作、极简画布、资产管理。花三分钟看完，能省下两个小时的瞎折腾。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685397156&idx=1&sn=778036ea91e36dd753146c9900b3a537&chksm=be0a5f61897dd677727d516222e00e6a90df31fda05d0377be243747ec58fa05a3b73c3d7a88#rd",
+    "date": "2026-12-04"
+  },
+  {
+    "title": "音乐翻唱上线：镜像已更新，重开实例就能体验",
+    "digest": "镜像更新了，音乐翻唱正式上线：技能包、极简画布都已装好。换词不换旋律，新词照原唱字数填、逐句容差 ±1 字。想体验要用今天更新的最新版，重新开一个实例，线上的也一样。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685397111&idx=1&sn=a8233ebe8625dd8d0652c95d9d7fa3e8&chksm=be0a5fb2897dd6a4fbd15a086af334e46086bf6ff16cc4b316dd0d246a60104c34783298c8c4#rd",
+    "date": "2026-12-03"
+  },
+  {
+    "title": "致仙宫云的朋友：先看教程再开机，选全自动化那个",
+    "digest": "先看详情页的新手教程，觉得对路再开机；选那个每天在更新的全自动化版本，24G 那档就够；图、音乐、MV 各跑一遍，十几分钟入门，再干自己的活。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685397065&idx=1&sn=64b291c6555df583e8b4844a4fc98ab7&chksm=be0a5f8c897dd69a78d18384ceb82ef990774535106cb2a7ba6ef461b7d3e3bb74e4f2fc7af4#rd",
+    "date": "2026-12-03"
+  },
+  {
+    "title": "角色替换场景替换干货分享：人物场景道具都能换，难在怎么选路",
+    "digest": "人物、场景、道具，单人多人都能换；原视频多长就能换多长。两条路怎么选，一篇讲清。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396990&idx=1&sn=0d624d9ff040fffb63dbd9bb74b693d0&chksm=be0a503b897dd92dea65700d4ffbad15f6e899eba17629ec74c4856bcf4abbcf2da37dfac4c6#rd",
+    "date": "2026-12-02"
+  },
+  {
+    "title": "循环分段优化公告：第10段爆内存的根因找到了",
+    "digest": "部分朋友反馈循环分段跑十段左右就报内存、主机爆掉。线上版本已定位元凶并完成优化，实测内存能释放，面板里可随时看占用。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396913&idx=1&sn=26ff6fb85aae402547205234916a61d9&chksm=be0a5074897dd9628ffc08fea3cafd2f17701e516e42249b5122dc2c69a43fb019afeb80622e#rd",
+    "date": "2026-12-01"
+  },
+  {
+    "title": "仙宫云省钱干货分享：10秒一段、24G卡，这样用最省",
+    "digest": "24G卡跑四类生成，10秒一段最省；分段续接、断点续跑，出错少、产出高。经验都固化进技能包，动手前先看教程。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396873&idx=1&sn=e93182a14ed46b378a77ffaaf75767dd&chksm=be0a504c897dd95a8cc77d27ea074870bd4f039d846a5f2e6534bab0d436c97b1c344af0b3ef#rd",
+    "date": "2026-12-01"
+  },
+  {
+    "title": "MiniMaxH3字幕干货分享：台词被画到画面上，这样压掉",
+    "digest": "H3 会把台词一边念一边画成对白字幕。摘要末尾一句 + 负向约束一段双层压住；最后把「文字」删掉，只留字幕和字幕条。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396836&idx=1&sn=e878792e4d71eb2459ffd4c893778079&chksm=be0a50a1897dd9b798f4b9b67c95e5118c0c0e15ccb319d82bb822c607b461650ceabf56264b#rd",
+    "date": "2026-12-01"
+  },
+  {
+    "title": "视频超分RelayVSR教程：糊片整条放大一倍",
+    "digest": "一条糊片怎么自动分段、逐段超分两倍，再合回整条。只放大不碰人脸，四处配置讲清楚，坏段还能单独重跑。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396791&idx=1&sn=fafa510c6d3ffbb579e28acad5b91289&chksm=be0a50f2897dd9e437ac6e5b5f0974e56650b6371c5dd5c2d682c1e5023564480f16324ab773#rd",
+    "date": "2026-11-30"
+  },
+  {
+    "title": "告别场景硬切、站位错乱！场景续接怎么用，一句话讲透",
+    "digest": "上一篇讲了场景无缝续接这个能力，不少朋友问这个勾到底怎么打。一句话讲透：打上勾，这个场景就延续到下一个场景；不要就去掉。附三场戏逐个打勾演示和两个小提醒。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396755&idx=1&sn=217fd595922a9bef5d2a18b91af406ab&chksm=be0a50d6897dd9c04d22a04c4e3cd84a6a65814295b63a848456c28c6172d5bbac313be23e0f#rd",
+    "date": "2026-11-29"
+  },
+  {
+    "title": "不会写代码，三步做出自己的画布",
+    "digest": "在镜像广场开出实例，回详情页装上智能体，把机器信息和接口文档扔给它——画布就写出来了，连的是你自己那台机器。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396713&idx=1&sn=b640544338076c6d29ad0a9097b46906&chksm=be0a512c897dd83a19f371a79598c6ce25af5d9b28076641319924ed9023e2d57e6ab06e16c0#rd",
+    "date": "2026-11-28"
+  },
+  {
+    "title": "彻底解决场景无缝链接、人物位置一致性，再也不会为硬切烦恼",
+    "digest": "三段8秒短剧剧情实测：段与段平滑过渡、人物位置一致、看不出接缝。功能已同步更新到最新版本，开箱即可体验。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396676&idx=1&sn=e37069b54776442665ce2f3e450d56f9&chksm=be0a5101897dd817e7fa2ce473e11737a4bfe09b7563841f786580f7cc89a904bfe923817376#rd",
+    "date": "2026-11-28"
+  },
+  {
+    "title": "仙友们，周六AI直播预告：短剧漫剧MV干货，不见不散",
+    "digest": "11月28日周六16:00，凤希AI伴侣直播开讲——短剧、漫剧、MV、数字人、MiniMaxH3，面对面答疑。扫码预约，仙友们不见不散。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396639&idx=1&sn=220dc1a1f748826a7348ad619aa10c19&chksm=be0a515a897dd84c7683eb1e8452d26911b0cd1a07127de7f9969585a3ffd127a35b88f02902#rd",
+    "date": "2026-11-26"
+  },
+  {
+    "title": "MiniMaxH3干货分享：画面里的心声，再也不会被角色自己念出来",
+    "digest": "心声、画外音怎么锁：角色不把自己不该念的话念出来，也不再胡言乱语。十五轮实测换来的解法，加提交前门禁代查。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396601&idx=1&sn=0eb9827dc9ba7356e13eda65ad164b3e&chksm=be0a51bc897dd8aa77c8920f17e548d2190848ed9d27a4ca1ba33acb0c76fe03e08dacec236a#rd",
+    "date": "2026-11-26"
+  },
+  {
+    "title": "H3提示词怎么写：六段、段名中文、填好就能提交",
+    "digest": "六段骨架、语言规定、逐段写法、一份填好的实例、提交前八条。内容一律中文，台词只进 d 标签，违规有门禁逐段拦。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396561&idx=1&sn=2476be105727f23096801254d524495d&chksm=be0a5194897dd882d3c88a6db098a5645ce1475fd1f92d17b64d567bf05b5674f1bb4a64c0be#rd",
+    "date": "2026-11-25"
+  },
+  {
+    "title": "全自动创作从入门到精通：一台机器，三种用法",
+    "digest": "画布、工作流、技能包，同一台机器三种用法，按水平挑一条路。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396525&idx=1&sn=ec8e6b8c7af5c9926f7ae02a9e1b4ff6&chksm=be0a51e8897dd8fe4b0a0cbab77d70087c7be3170a233b773fa168e1ee155830a35839dea6ff#rd",
+    "date": "2026-11-25"
+  },
+  {
+    "title": "智能体到底是什么？把一个 AI 员工拆开给你看",
+    "digest": "智能体不是什么玄乎的东西，它就是一个全能型的 AI 员工。你交代一件事，它自己拆、自己做、做完还会自己验。今天把它拆开，看看它身上到底带了些什么——尤其是那些你亲手攒下的技能，那才是真值钱的家底。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396470&idx=1&sn=8bbb480c14913c03eaacbb64b8a1b048&chksm=be0a5233897ddb25e1414e9260e2b8fcf7a49478a78e79cefb019c07506fdfb9d534c2f95f59#rd",
+    "date": "2026-11-24"
+  },
+  {
+    "title": "仙宫云凤希AI全自动创作新手入门：知识平权了，经验没平权",
+    "digest": "写给刚上手的你：装上不等于会用。知识可以平权，经验得自己一步步走出来。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396429&idx=1&sn=6fd97c43f3642f051182b042a672d666&chksm=be0a5208897ddb1e901b8a88204f8cee00b65a28b2a320961394c2aeb38152ae0857bde948e2#rd",
+    "date": "2026-11-23"
+  },
+  {
+    "title": "仙宫云极简画布更新：进度不丢，提示词不用自己写",
+    "digest": "这一轮补的全是手上卡的地方：切个标签进度不再丢，提示词打开就有一份能直接跑的，素材按时间倒序，跑完还能接着配音转字。没添大功能，但用起来顺不顺就差这些。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396385&idx=1&sn=061b009dce59a28299702ad9e5cb1a1f&chksm=be0a5264897ddb7255e3657fda42a87b0e0826f569fde8b18f9ed9a3ac1c9876ddd009f4b2fe#rd",
+    "date": "2026-11-23"
+  },
+  {
+    "title": "仙宫云凤希AI镜像音乐生成教程，新人快速入门",
+    "digest": "镜像里装着一整套音乐生成：会节点的走工作流，不想碰节点的走工作台，三个框就出一首完整的歌。",
+    "url": "http://mp.weixin.qq.com/s?__biz=MzAxNjY3OTU5NA==&mid=2685396354&idx=1&sn=1430cad7d5863f93045474296512b85f&chksm=be0a5247897ddb518537ce271430838914e09137e7f0526aed798fc0cbe79968aa1e9ddd00d3#rd",
+    "date": "2026-11-23"
+  }
+]

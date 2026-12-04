@@ -269,7 +269,7 @@ function createHeader(node) {
         { text: "素材", width: COL_MATERIAL },
         // 表头比行少两个 gap（行里 ↑↓✕ 是三个独立格子），负外边距抵消掉这点差，
         // 让「操作」表头正对第一个 ↑ 按钮
-        { text: "台词", flex: 1, marginRight: -COL_GAP * 2 },
+        { text: "提示词", flex: 1, marginRight: -COL_GAP * 2 },
         { text: "操作", width: COL_OPS }
     ];
 

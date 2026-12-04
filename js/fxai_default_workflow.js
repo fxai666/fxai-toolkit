@@ -16,17 +16,17 @@
 //      ③ 补 isModified=false，不留"未保存"圆点；隔拍复核，被前端恢复抢回来就再画一次。
 //      这条路走的是前端自己写画布的同一入口，不碰内部单例，跨版本更稳。
 //
-//   🔴 v6 同时把启动页换成「展示型工作流」（2026-12-04 二次调整）：
-//      启动页 = 信息公示 + 使用帮助两个纯展示节点（无输入无输出，不参与生成）。
+//   🔴 v6 同时把启动页换成「展示型工作流」（2026-12-04 二次调整，同日三次调整加经验分享）：
+//      启动页 = 信息公示 + 使用帮助 + 经验分享三个纯展示节点（无输入无输出，不参与生成）。
 //      多节点工作流的指纹节点会重叠（千问三视图/四视图/图片处理都含 FxAiQwenImage21Edit），
 //      旧草稿恢复时"标签名对、画布是上次那条"仍可能蒙混过关。启动页只有
-//      FxAiBrandNotice + FxAiHelpGuide 两个节点 + 精确节点数校验，认错概率归零；
+//      FxAiBrandNotice + FxAiHelpGuide + FxAiExperienceShare 三个节点 + 精确节点数校验，认错概率归零；
 //      即使被串写，坏掉的也只是可再生的展示页。
 //   ⚠️ 2026-11-20 用户要求：**不再自动展开左侧工作流侧边栏**，已移除该逻辑。
 import { app } from "../../scripts/app.js";
 
 const TARGETS = [
-    "凤希AI使用帮助",          // 启动页（信息公示 + 使用帮助两个展示节点）
+    "凤希AI使用帮助",          // 启动页（信息公示 + 使用帮助 + 经验分享三个展示节点）
     "千问2.1图片处理",          // 生图
     "MiniMax影视剧场双采版",     // 影视剧场
 ];
@@ -34,13 +34,13 @@ const TARGETS = [
 // 每个目标工作流必须出现的特征节点（用于校验"画布内容真的换了"）
 // 指录取自云端工作流文件真实节点类型（2026-12-04 核对）
 const FINGERPRINT = {
-    "凤希AI使用帮助": ["FxAiBrandNotice", "FxAiHelpGuide"],
+    "凤希AI使用帮助": ["FxAiBrandNotice", "FxAiHelpGuide", "FxAiExperienceShare"],
     "千问2.1图片处理": ["FxAiQwenImage21Edit"],
     "MiniMax影视剧场双采版": ["FxAiMiniMaxImageToVideoV2", "FxAiScreenManager"],
 };
 
 // 精确节点数（只对启动页生效）：多一个少一个都判定为"画布不对"，强制重画。
-const EXACT_NODES = { "凤希AI使用帮助": 2 };
+const EXACT_NODES = { "凤希AI使用帮助": 3 };
 
 const WINDOW_MS = 20000;
 const POLL_MS = 400;
