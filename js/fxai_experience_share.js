@@ -11,6 +11,8 @@ const CONFIG = {
     limit: 20,
     pageSize: 5,          // 每页 5 条 → 20 条分 4 页
     footer: "📌 都是踩过坑写出来的实操记录。想系统学，先看旁边「使用帮助」里的教程。",
+    moreUrl: "https://www.fxai.site/tutorial/index.html", // 线上实操教程页，与 brand_notice_config.json 的 tutorialUrl 同源
+    moreText: "查看更多实操教程",
 };
 
 const FIX_W = 600;
@@ -31,6 +33,30 @@ function fmtDate(s) {
     if (!s) return "";
     const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? (m[2] + "/" + m[3]) : String(s).slice(5, 10);
+}
+
+// 「查看更多」按钮：跳线上实操教程页（DOMWidget 内不能用 target=_blank，统一用 window.open）
+function makeMoreButton() {
+    const btn = document.createElement("button");
+    btn.textContent = "🌐 " + CONFIG.moreText + " →";
+    btn.title = CONFIG.moreUrl;
+    btn.style.cssText = cssText([
+        "width:100%", "min-height:32px",
+        "border-radius:8px", "border:1px solid rgba(129,140,248,.4)",
+        "background:linear-gradient(120deg,rgba(79,70,229,.28),rgba(192,38,211,.28))",
+        "color:#c7d2fe", "font-size:11px", "font-weight:800", "letter-spacing:.3px",
+    ]);
+    clickable(btn);
+    btn.addEventListener("mouseenter", () => {
+        btn.style.background = "linear-gradient(120deg,rgba(79,70,229,.5),rgba(192,38,211,.5))";
+        btn.style.color = "#fff";
+    });
+    btn.addEventListener("mouseleave", () => {
+        btn.style.background = "linear-gradient(120deg,rgba(79,70,229,.28),rgba(192,38,211,.28))";
+        btn.style.color = "#c7d2fe";
+    });
+    btn.addEventListener("click", () => window.open(CONFIG.moreUrl, "_blank", "noopener"));
+    return btn;
 }
 
 // 卡片渐变色按页码循环，视觉上和使用帮助（暖色）区分开
@@ -117,6 +143,7 @@ app.registerExtension({
             box.appendChild(status);
             box.appendChild(rows);
             box.appendChild(pager);
+            box.appendChild(makeMoreButton());   // 分页条下方：查看更多实操教程
             box.appendChild(foot);
 
             this.addDOMWidget("experience_share", "custom", box, { serialize: false });
@@ -200,24 +227,34 @@ app.registerExtension({
                         "font-size:12px", "font-weight:700", "color:var(--fg-color)",
                         "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
                     ]);
-                    const ds = document.createElement("div");
-                    ds.textContent = it.digest || "";
-                    ds.style.cssText = cssText([
-                        "font-size:10px", "color:var(--fg-color)", "opacity:.6",
-                        "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
-                    ]);
-                    mid.appendChild(lb);
-                    mid.appendChild(ds);
-
-                    const date = document.createElement("span");
-                    date.textContent = fmtDate(it.date);
-                    date.style.cssText = cssText([
-                        "flex:0 0 auto", "font-size:10px", "opacity:.65", "white-space:nowrap",
-                    ]);
+                    // 副标题：公开接口不提供摘要，digest 后端已映射为分类中文标签，做成小胶囊
+                    const catText = String(it.digest || "").trim();
+                    if (catText) {
+                        const ds = document.createElement("div");
+                        ds.textContent = catText;
+                        ds.style.cssText = cssText([
+                            "align-self:flex-start", "font-size:10px", "line-height:15px",
+                            "color:#a5b4fc", "padding:0 6px", "border-radius:99px",
+                            "background:rgba(99,102,241,.16)",
+                            "border:1px solid rgba(99,102,241,.28)", "white-space:nowrap",
+                        ]);
+                        mid.appendChild(lb);
+                        mid.appendChild(ds);
+                    } else {
+                        mid.appendChild(lb);
+                    }
 
                     a.appendChild(idx);
                     a.appendChild(mid);
-                    a.appendChild(date);
+                    const dateText = fmtDate(it.date);
+                    if (dateText) {
+                        const date = document.createElement("span");
+                        date.textContent = dateText;
+                        date.style.cssText = cssText([
+                            "flex:0 0 auto", "font-size:10px", "opacity:.65", "white-space:nowrap",
+                        ]);
+                        a.appendChild(date);
+                    }
                     rows.appendChild(a);
                 });
 

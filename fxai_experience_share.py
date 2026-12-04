@@ -6,26 +6,40 @@
   - FxAiHelpGuide      ：怎么用（教程入口按钮）
   - FxAiExperienceShare：看经验（最新公众号干货文章，卡片 + 分页，点击跳原文）
 
-数据来源：公众号已发表列表（技能包 wx_api.py publish-list），后端做 10 分钟缓存；
-接口不可用时回退到随包 experience_articles.json。凭据全程留在后端，前端只拿到
-标题 / 摘要 / 链接 / 日期，不接触 configid / appsecret / 登录态。
+数据来源：官网公开接口 `weixin/proxy/articlelist`（site=1，后台同步入库的公众号图文，
+对所有访客开放，**不需要任何签名 / 登录态 / 凭据**）。后端做 10 分钟缓存，接口不可用时
+回退到随包 experience_articles.json。前端只拿到 标题 / 分类 / 链接 / 封面。
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import os
-import subprocess
-import sys
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from aiohttp import web
 
 _PKG_DIR = Path(__file__).resolve().parent
 _FALLBACK_FILE = _PKG_DIR / "experience_articles.json"
-_CACHE_TTL = 600  # 秒：公众号中转接口有频率限制，10 分钟内不重复拉
+_CACHE_TTL = 600  # 秒：上游有频率考虑，10 分钟内不重复拉
 _CACHE = {"ts": 0.0, "articles": None, "source": "cache"}
+
+# 公开文章列表接口：官网 api 主机 + 公开端点，无需凭据（与关于页 about.html 同一接口）
+_ARTICLE_API = "https://www.fxai.site/api/store/weixin/proxy/articlelist"
+
+# 分类英文键 → 中文标签（接口 category 字段取值，见 categorycounts）
+_CATEGORY_LABEL = {
+    "workflow": "工作流",
+    "auto": "自动化",
+    "deploy": "部署",
+    "devlog": "开发日志",
+    "thought": "思考",
+    "member": "会员",
+    "wechat": "公众号",
+    "other": "其他",
+}
 
 
 # ---------------- 数据获取（后端专用，前端不可见） ----------------
@@ -40,31 +54,31 @@ def _load_fallback():
 
 
 def _fetch_live(limit):
-    """调公众号技能包拿最新已发表文章。成功返回 list[dict]，失败返回 None。"""
-    script = Path.home() / ".workbuddy" / "skills" / "fxai-weixin-gzh-publisher" / "scripts" / "wx_api.py"
-    if not script.is_file():
-        return None
-    env = dict(os.environ)
-    env["PYTHONIOENCODING"] = "utf-8"  # Windows 子进程输出强制 UTF-8，避免中文乱码
+    """调官网公开接口拿最新公众号图文。成功返回 list[dict]，失败返回 None。
+
+    公开端点：GET weixin/proxy/articlelist?site=1&curpage=1&pagesize=N
+    - 不需要 configid / appsecret / usertoken / 签名，任何用户都能取
+    - 字段：title / cover / url / category（无摘要、无日期，接口本身不提供）
+    """
+    params = urllib.parse.urlencode({"site": 1, "curpage": 1, "pagesize": int(limit)})
+    url = _ARTICLE_API + "?" + params
     try:
-        proc = subprocess.run(
-            [sys.executable, str(script), "publish-list", "--count", str(limit)],
-            cwd=str(script.parent), env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=25,
-        )
-        if proc.returncode != 0:
-            return None
-        data = json.loads(proc.stdout)
-        raw = data.get("articles") or []
+        req = urllib.request.Request(url, headers={"User-Agent": "fxai-toolkit-experience-share"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        raw = data.get("list") or []
         out = []
         for a in raw:
+            cat = str(a.get("category") or "").strip()
             out.append({
                 "title": a.get("title") or "",
-                "digest": a.get("digest") or "",
+                "digest": _CATEGORY_LABEL.get(cat, cat),  # 卡片副标题用分类标签
+                "category": cat,
+                "cover": a.get("cover") or "",
                 "url": a.get("url") or "",
-                "date": a.get("date") or "",
+                "date": "",
             })
-        return out or None
+        return [x for x in out if x["title"] and x["url"]] or None
     except Exception:
         return None
 
