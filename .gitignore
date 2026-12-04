@@ -8,5 +8,6 @@ __pycache__/
 **/*.bak-*
 **/*.bak_
 .workbuddy/
+.workbuddy-ai/
 node.zip
 _tmp/

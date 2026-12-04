@@ -19,6 +19,17 @@ except ImportError:   # 兜底：__init__ 还没把本目录注入 sys.path 时�
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from fxai_sort_utils import natural_key as _natural_key
 
+# 场景续接帧接口：handler 在业务模块里，这里统一注册路由
+try:
+    from fxai_video_relay_extract import relay_ensure_api, relay_delete_api, relay_status_api
+except Exception as _relay_import_error:
+    print(f"[fxai] 续接帧接口模块加载失败：{_relay_import_error}")
+
+    async def _relay_unavailable(request):
+        return web.json_response({"error": "续接帧模块未加载"}, status=503)
+
+    relay_ensure_api = relay_delete_api = relay_status_api = _relay_unavailable
+
 app = PromptServer.instance.app
 
 # ===================== CORS中间件（绕过 ComfyUI 的 origin_only 检查） =====================
@@ -2237,6 +2248,11 @@ try:
     PromptServer.instance.routes.post("/fxai/video/upload")(video_upload)
     PromptServer.instance.routes.get("/fxai/video/delete")(video_delete)
     PromptServer.instance.routes.get("/fxai/video/preview")(video_preview)
+
+    # 场景续接帧（返修）：有就跳过 / force 强制重建、删除、查配对状态
+    PromptServer.instance.routes.post("/fxai/scene-relay/ensure")(relay_ensure_api)
+    PromptServer.instance.routes.post("/fxai/scene-relay/delete")(relay_delete_api)
+    PromptServer.instance.routes.get("/fxai/scene-relay/status")(relay_status_api)
 
     # 任务查询
     PromptServer.instance.routes.post("/fxai/tasks/result")(task_query)

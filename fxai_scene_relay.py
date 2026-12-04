@@ -80,6 +80,52 @@ def _flatten_luma(frames):
     return out.clamp_(0.0, 1.0).to(frames.dtype)
 
 
+def _write_relay_payload(path, frames, audio, fps, seg, from_seg, source):
+    """scene_relay PT 的统一落盘格式。写端与「视频反推续接帧」共用，避免格式漂移。"""
+    torch.save({
+        "frames": frames,
+        "audio": audio,
+        "fps": int(fps),
+        # 配对信息：seg=这份文件供第几段读，from_seg=哪一段写出来的，at=写入时刻
+        "seg": int(seg),
+        "from_seg": int(from_seg),
+        "source": os.path.basename(str(source)) if source else "",
+        "at": time.time(),
+    }, path)
+    return path
+
+
+def save_relay_from_video(段序号, frames, audio, fps=24, source=""):
+    """把从**指定视频**解出的尾部帧写进 <段序号>.pt，供图生视频V2按同号读取。
+
+    与 save_relay 的差别：
+      1. 这里的 <段序号> 是**读端段号**（返修第 N 段就传 N，写 N.pt）；
+         save_relay 收的是写端段号，内部 +1 后才落盘。
+      2. 不做 17k+5 帧数对齐：这是给用户挑视频/挑帧数用的通用提取，要几帧存几帧；
+         V2 读端只用最后一帧锚第 0 帧，多帧也按原样存。
+      3. 音轨按末尾 count/fps 秒裁，与 save_relay 完全一致。
+    """
+    if frames is None or frames.shape[0] == 0:
+        return ""
+    tail = frames.detach().cpu().clone()   # 切断 storage，防止切片把整段视频带进 PT
+
+    tail_audio = None
+    if isinstance(audio, dict) and "waveform" in audio:
+        sr = int(audio.get("sample_rate") or 44100)
+        samples = int(round(tail.shape[0] / float(fps) * sr))
+        waveform = audio["waveform"]
+        _wav_src = waveform[..., -samples:] if waveform.shape[-1] > samples else waveform
+        tail_audio = {"waveform": _wav_src.detach().cpu().clone(), "sample_rate": sr}
+
+    path = _relay_path(段序号)
+    _write_relay_payload(path, tail, tail_audio, fps,
+                         段序号, int(段序号) - 1, source)
+    print("[凤希AI] 视频反推续接帧：第 %d 段取 %d 帧（%s音轨）→ 接点 %s ← %s"
+          % (int(段序号) + 1, tail.shape[0], "带" if tail_audio else "无",
+             path, os.path.basename(str(source)) if source else "未知视频"))
+    return path
+
+
 def save_relay(frames, audio, 段序号, fps=24, count=RELAY_FRAMES, source=""):
     """把本段末尾 count 帧连同音轨存成 <段序号+1>.pt。返回路径，失败返回空串。
 
@@ -116,16 +162,8 @@ def save_relay(frames, audio, 段序号, fps=24, count=RELAY_FRAMES, source=""):
 
     # +1：这份是给下一段（序号 N+1）用的，读端直接用当前段序号
     path = _relay_path(int(段序号) + 1)
-    torch.save({
-        "frames": tail,
-        "audio": tail_audio,
-        "fps": int(fps),
-        # 配对信息：seg=这份文件供第几段读，from_seg=哪一段写出来的，at=写入时刻
-        "seg": int(段序号) + 1,
-        "from_seg": int(段序号),
-        "source": os.path.basename(str(source)) if source else "",
-        "at": time.time(),
-    }, path)
+    _write_relay_payload(path, tail, tail_audio, fps,
+                         int(段序号) + 1, int(段序号), source)
     print("[凤希AI] 场景续接帧：第 %d 段存 %d 帧（%s音轨）→ 给第 %d 段做接点 %s"
           % (int(段序号) + 1, tail.shape[0], "带" if tail_audio else "无",
              int(段序号) + 2, path))
