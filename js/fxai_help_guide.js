@@ -40,12 +40,20 @@ const DEFAULT_CONFIG = {
             badge: "出片",
             color: "linear-gradient(90deg,#ea580c,#db2777)",
         },
+        {
+            icon: "🗂️",
+            label: "资产管理（素材库）",
+            desc: "上传和整理素材、角色图、场景图，出片前先把料放这儿",
+            url: "/fxweb",          // 以 / 开头 = 同源，渲染时按当前访问地址拼
+            badge: "本机",
+            color: "linear-gradient(90deg,#0ea5e9,#0891b2)",
+        },
     ],
     footer: "⚠️ 不看教程直接跑，八成会卡在素材路径和参数上。卡住了进群 775649071 问，别硬试。",
 };
 
 const FIX_W = 600;
-const FIX_H = 420;
+const FIX_H = 484;
 
 function cssText(pairs) { return pairs.join(";"); }
 
@@ -105,11 +113,19 @@ app.registerExtension({
                 "display:flex", "flex-direction:column", "gap:7px",
             ]);
             for (const it of DEFAULT_CONFIG.links || []) {
+                // 以 / 开头视为同源页面（如资产库 /fxweb）：用当前访问地址拼，
+                // 并带上 ?srv=，避免用户上次连过别的机器时打开那一台。
+                let href = String(it.url || "");
+                if (href.startsWith("/")) {
+                    const origin = /^https?:/i.test(window.location.origin || "") ? window.location.origin : "";
+                    href = origin + href;
+                    if (origin) href += (href.indexOf("?") >= 0 ? "&" : "?") + "srv=" + encodeURIComponent(origin);
+                }
                 const a = document.createElement("a");
-                a.href = it.url;
+                a.href = href;
                 a.target = "_blank";
                 a.rel = "noopener noreferrer";
-                a.title = it.url;
+                a.title = href;
                 a.style.cssText = cssText([
                     "display:flex", "align-items:center", "gap:10px",
                     "padding:9px 11px", "border-radius:9px",
