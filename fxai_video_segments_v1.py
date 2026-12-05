@@ -114,6 +114,12 @@ class FxAiVideoSegmenterV1:
                                "        超分按段吃显存，并进去会把那一段拉长、峰值变高，所以这条链选它。\n"
                                "末段是否合并另看「末段合并秒数」，四种模式的段边界都落在帧号上，\n"
                                "循环切完不漏帧、不重复。"}),
+            },
+            # 新加的旋钮一律放 optional：老工作流、技能包里的 API 模板、别人机器上的
+            # 旧 prompt 都没这个字段，required 会被服务端按 required_input_missing 直接拒。
+            # 放在 optional 里缺省就落到 split_segments 的默认值 -1.0（= 老规则），
+            # 谁都不受影响。
+            "optional": {
                 "末段合并秒数": ("FLOAT", {
                     "default": -1.00, "step": 0.01, "round": 0.01, "min": -1.0, "max": 120.0,
                     "tooltip": "末段短于这个秒数就并入前一段。\n"
@@ -124,7 +130,7 @@ class FxAiVideoSegmenterV1:
                                "     H3 再向上对齐到 17k+5，那一段就比原片长，整片尾部对不齐。\n"
                                " 1  一秒及以下的末段才并进前一段（零头太短，单独跑 H3 会被拉长）。\n"
                                ">0  按填的秒数，2 / 3 / 5 都行。"}),
-            }
+            },
         }
 
     @classmethod
