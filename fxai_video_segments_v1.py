@@ -26,6 +26,7 @@ from fxai_video_utils import (
     parse_keyframe_list,
     probe_video,
     rel_video_path,
+    resolve_tail_merge_seconds,
     resolve_video_path,
     round_half_up,
     segment_frames,
@@ -55,7 +56,7 @@ def _step_detail(avg_dur, fps, model, step):
                 f"（{step / fps:.3f} 秒）")
     if name in ("超分", "upscale", "vsr"):
         return (f"  换算：{avg_dur:.2f} 秒 × {format_fps(fps)}fps = {step} 帧/段"
-                f"（{step / fps:.3f} 秒，四舍五入到帧；末段剩多少算多少，不并入前一段）")
+                f"（{step / fps:.3f} 秒，四舍五入到帧；末段按「末段合并秒数」处理）")
     return (f"  换算：{avg_dur:.2f} 秒 × {format_fps(fps)}fps = {step} 帧/段"
             f"（{step / fps:.3f} 秒，四舍五入到帧，不做对齐）")
 
@@ -106,12 +107,23 @@ class FxAiVideoSegmenterV1:
                 "目标模型": (["标准", "LTX", "MiniMax", "超分"], {
                     "default": "标准",
                     "tooltip": "标准    平均分段时长 × 帧率，四舍五入到帧。10 秒就是 10.000 秒那一帧收尾，\n"
-                               "        下一段从它的下一帧开始，首尾不重叠。末段不足 3 秒会并入前一段。\n"
+                               "        下一段从它的下一帧开始，首尾不重叠。\n"
                                "LTX     每段帧数向下对齐到 8k+1（LTX latent 步长 8）。\n"
                                "MiniMax 每段按 H3 固定 24fps 折算成 17k+5，再换回源视频帧数。\n"
-                               "超分    和「标准」一样的换算，但末段剩多少算多少、不并入前一段。\n"
+                               "超分    和「标准」一样的换算，但自动档末段剩多少算多少、不并入前一段。\n"
                                "        超分按段吃显存，并进去会把那一段拉长、峰值变高，所以这条链选它。\n"
-                               "四种模式的段边界都落在帧号上，循环切完不漏帧、不重复。"}),
+                               "末段是否合并另看「末段合并秒数」，四种模式的段边界都落在帧号上，\n"
+                               "循环切完不漏帧、不重复。"}),
+                "末段合并秒数": ("FLOAT", {
+                    "default": -1.00, "step": 0.01, "round": 0.01, "min": -1.0, "max": 120.0,
+                    "tooltip": "末段短于这个秒数就并入前一段。\n"
+                               "-1  自动：沿用老规则（每段 >10 秒按 5 秒，否则按 3 秒；"
+                               "「超分」不合并）\n"
+                               " 0  不合并：末段剩多少算多少。\n"
+                               "     **角色替换 / 送 H3 的段用这个**——并进去会把末段拉到 6~8 秒，\n"
+                               "     H3 再向上对齐到 17k+5，那一段就比原片长，整片尾部对不齐。\n"
+                               " 1  一秒及以下的末段才并进前一段（零头太短，单独跑 H3 会被拉长）。\n"
+                               ">0  按填的秒数，2 / 3 / 5 都行。"}),
             }
         }
 
@@ -126,14 +138,14 @@ class FxAiVideoSegmenterV1:
             return str(e)
 
     def split_segments(self, 视频文件, 关键帧JSON="[]", 跳过初始段=False, 包含尾部段=True,
-                       是否平均分段=True, 平均分段时长=10.0, 目标模型="标准"):
+                       是否平均分段=True, 平均分段时长=10.0, 目标模型="标准", 末段合并秒数=-1.0):
         path = resolve_video_path(视频文件)
         info = probe_video(path)
         fps = info["fps"]
 
         segments = build_frame_segments(
             info["frames"], fps, parse_keyframe_list(关键帧JSON),
-            跳过初始段, 包含尾部段, 是否平均分段, 平均分段时长, 目标模型,
+            跳过初始段, 包含尾部段, 是否平均分段, 平均分段时长, 目标模型, 末段合并秒数,
         )
         durations = frames_to_durations(segments, fps)
 
@@ -153,6 +165,18 @@ class FxAiVideoSegmenterV1:
         if step:
             head += f" · 每段 {step} 帧（{step / fps:.3f} 秒）"
             head += "\n" + _step_detail(平均分段时长, fps, 目标模型, step)
+        # 末段合并口径写出来：填 0 却没生效，是这里最容易误会的地方
+        tail_seconds = resolve_tail_merge_seconds(平均分段时长, 目标模型, 末段合并秒数)
+        try:
+            tail_raw = float(末段合并秒数)
+        except (TypeError, ValueError):
+            tail_raw = -1.0
+        if 是否平均分段:
+            if tail_seconds > 0:
+                mode_note = "自动" if tail_raw < 0 else f"{tail_raw:.2f} 秒"
+                head += f"\n末段合并：≤ {tail_seconds:.2f} 秒并入前一段（{mode_note}）"
+            else:
+                head += "\n末段合并：不合并，末段剩多少算多少"
         head += (f"\n音轨：帧 {span_start}~{span_start + span_frames - 1}"
                  f"（{span_frames} 帧 / {span_frames / fps:.3f} 秒）"
                  if audio is not None else "\n音轨：这个视频没有音频流")

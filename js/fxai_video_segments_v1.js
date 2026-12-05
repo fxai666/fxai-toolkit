@@ -162,7 +162,16 @@ function segmentFrames(avgDur, fps, model) {
     return Math.max(1, Math.round(avgDur * fps));
 }
 
-function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTail, avgSplit, avgDur, model) {
+// 末段合并阈值（秒）：-1 自动（老规则/超分不并）、0 不并、>0 按秒数
+function resolveTailMergeSeconds(avgDur, model, explicit) {
+    const value = Number(explicit);
+    if (Number.isFinite(value) && value >= 0) return value;
+    const name = String(model || "").trim().toLowerCase();
+    if (name === "超分" || name === "upscale" || name === "vsr") return 0;
+    return avgDur > 10 ? 5 : 3;
+}
+
+function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTail, avgSplit, avgDur, model, tailMerge) {
     if (!(totalFrames > 0) || !(fps > 0)) return [];
 
     const markers = [];
@@ -203,8 +212,10 @@ function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTai
         cursor += take;
     }
 
-    const threshold = (avgDur > 10 ? 5 : 3) * fps;
-    if (out.length >= 2 && out[out.length - 1].count <= threshold) {
+    // 末段合并阈值（帧）。0 = 不并，末段剩多少算多少。
+    const tailSeconds = resolveTailMergeSeconds(avgDur, model, tailMerge);
+    const threshold = tailSeconds > 0 ? Math.round(tailSeconds * fps) : 0;
+    if (threshold > 0 && out.length >= 2 && out[out.length - 1].count <= threshold) {
         const tail = out.pop();
         out[out.length - 1].count += tail.count;
     }
@@ -430,8 +441,12 @@ function buildEditor(node) {
         }
 
         const segs = state.segments.length;
-        const tail = segs ? ` · 实际切成 ${segs} 段（末段可能并入前一段）` : "";
-        hint.textContent = `【${model}】${detail} = ${(step / rate).toFixed(3)} 秒/段${tail}`;
+        const tailSeconds = resolveTailMergeSeconds(avgDur, model, getWidget(node, "末段合并秒数")?.value);
+        const tailNote = tailSeconds > 0
+            ? `· 末段 ≤${tailSeconds} 秒并入前一段`
+            : "· 末段不合并";
+        const cut = segs ? ` · 实际切成 ${segs} 段 ${tailNote}` : "";
+        hint.textContent = `【${model}】${detail} = ${(step / rate).toFixed(3)} 秒/段${cut}`;
         hint.style.color = "#9fd6ff";
     };
 
@@ -452,6 +467,7 @@ function buildEditor(node) {
             Boolean(getWidget(node, "是否平均分段")?.value),
             Number(getWidget(node, "平均分段时长")?.value) || 0,
             String(getWidget(node, "目标模型")?.value || "标准"),
+            getWidget(node, "末段合并秒数")?.value,
         );
         updateHint();
     };
@@ -806,7 +822,7 @@ function buildEditor(node) {
     window.addEventListener("pointerup", () => { state.pointerDown = false; });
 
     // 参数一变就重算分段条，不用重新拉视频
-    ["跳过初始段", "包含尾部段", "是否平均分段", "平均分段时长", "目标模型"].forEach((name) => {
+    ["跳过初始段", "包含尾部段", "是否平均分段", "平均分段时长", "目标模型", "末段合并秒数"].forEach((name) => {
         const widget = getWidget(node, name);
         if (!widget || widget.__fxaiHooked) return;
         const original = widget.callback;
@@ -862,7 +878,14 @@ app.registerExtension({
         if (nodeType.comfyClass !== TARGET_CLASS) return;
 
         const originalOnConfigure = nodeType.prototype.onConfigure;
-        nodeType.prototype.onConfigure = function () {
+        nodeType.prototype.onConfigure = function (info) {
+            // 老工作流存下来的是「7 个参数 + 面板留的一个空串」。
+            // 「末段合并秒数」插在「目标模型」后面，直接按位读会把那个空串
+            // 当成秒数（-1 自动就失效了），所以载入时先把默认值补进去。
+            const values = info?.widgets_values;
+            if (Array.isArray(values) && values.length === 8 && typeof values[7] === "string") {
+                values.splice(7, 0, -1);
+            }
             const result = originalOnConfigure?.apply(this, arguments);
             refresh(this);
             return result;
