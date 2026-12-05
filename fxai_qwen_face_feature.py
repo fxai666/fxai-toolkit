@@ -7,6 +7,9 @@ import comfy.model_management
 DEFAULT_NEGATIVE = "丑陋，模糊，低分辨率，最差质量，低质量，JPEG伪影，解剖结构错误，畸形，毁容，突变，多余肢体，多余手臂，多余腿，畸形肢体，手部画得差，手部畸形，多余手指，缺少手指，手指缺失，手指融合，脸部画得差，脸部畸形，毁容的脸，斗鸡眼，长脖子，多余的眼睛，边框，画框，平铺重复，画得差，出框，错误，画面裁切，畸形的身体，杂乱背景，过度滤镜，画面暗沉发黑"
 
 # image1 = 参考头像，image2 = 人物图片
+# 🔴 参考头像只取第一张：图片列表第一张约定是人物头像（锁脸）；后面的服装/配饰参考图
+#    已经在「三/四视图」支路合并进人物图片了，特写不再看它们。多张头像一起进来的话
+#    <image2> 会被顶成衣服图、人物图片被挤到 <image3> 之后，固定提示词根本引用不到。
 POSITIVE_WITH_AVATAR = "保持<image1>人物的面部特征不变，给<image1>穿上<image2>的衣服并保持与<image2>一致的发型及饰品，生成的正面头部特写图，纯白色背景。"
 
 # 无参考头像：仅人物图片，反生成人物面部特征图
@@ -38,6 +41,16 @@ def _to_image_list(img):
     return [img[i:i+1] for i in range(img.shape[0])]
 
 
+def _first_image(img):
+    """取图片列表里的第一张（None / 空表 → None）。"""
+    if img is None:
+        return None
+    for item in _to_image_list(img):
+        if item is not None:
+            return item
+    return None
+
+
 class FxAiQwenFaceFeature:
     @classmethod
     def INPUT_TYPES(s):
@@ -62,24 +75,22 @@ class FxAiQwenFaceFeature:
     def encode(self, clip, vae, 宽度, 高度, 人物图片=None, 参考头像=None):
         负向提示词 = DEFAULT_NEGATIVE
 
+        # 🔴 参考头像只取第一张＝人物头像（锁脸）；穿搭/饰品一律从人物图片（三/四视图产物）取。
+        首张头像 = _first_image(参考头像)
+        首张人物 = _first_image(人物图片)
+
         # 有参考头像：image1=头像，image2=人物图片；无头像：image1=人物图片
-        if 参考头像 is not None:
+        if 首张头像 is not None:
             正向提示词 = POSITIVE_WITH_AVATAR
-            ordered = []
-            for img in _to_image_list(参考头像):
-                if img is not None:
-                    ordered.append(img)
-            if 人物图片 is not None:
-                for img in _to_image_list(人物图片):
-                    if img is not None:
-                        ordered.append(img)
+            ordered = [首张头像]
+            if 首张人物 is not None:
+                ordered.append(首张人物)
+            多余 = len(_to_image_list(参考头像)) - 1
+            if 多余 > 0:
+                print(f"[凤希AI] 锚脸特写：参考头像传入 {多余 + 1} 张，只取第一张锁脸，其余 {多余} 张舍弃（穿搭已由人物图片带出）")
         else:
             正向提示词 = POSITIVE_NO_AVATAR
-            ordered = []
-            if 人物图片 is not None:
-                for img in _to_image_list(人物图片):
-                    if img is not None:
-                        ordered.append(img)
+            ordered = [首张人物] if 首张人物 is not None else []
 
         ref_latents = []
         images_vl = []
