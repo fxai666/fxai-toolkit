@@ -831,7 +831,18 @@
       var o = location.origin || "";
       return /^https?:/i.test(o) ? o : "";
     }
-    /* 优先级：?srv=/?host=/?base=/?url= → ?instance=（云机按子域拼 8188）→ 上次选的 → 同源 */
+    /* 本机 / 内网地址（127 / localhost / 10.x / 192.168.x / 172.16-31.x）：
+       页面开在别的机器上时，这些地址连不过去，不能当默认 */
+    function isLocalNet(u) {
+      var h = "";
+      try { h = new URL(norm(u)).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch (e) { return false; }
+      return h === "localhost" || h === "::1" || h === "0.0.0.0"
+        || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)
+        || /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+    }
+    /* 优先级：?srv=/?host=/?base=/?url= → ?instance=（云机按子域拼 8188）→ 上次选的 → 同源
+       例外：本页由公网/云机提供时，上次记的本机或内网地址不算数（连不过去），直接用同源——
+       否则在云上打开会默认连 127.0.0.1。 */
     function initial() {
       var p = null;
       try { p = new URLSearchParams(location.search); } catch (e) { }
@@ -842,9 +853,11 @@
       }
       var fromParam = norm(q);
       if (fromParam) { remember(fromParam); return fromParam; }
+      var same = sameOrigin();
       var saved = "";
       try { saved = norm(localStorage.getItem(LS_CUR) || ""); } catch (e) { }
-      return saved || sameOrigin();
+      if (saved && same && !isLocalNet(same) && isLocalNet(saved)) saved = "";
+      return saved || same;
     }
     function setBase(u) {
       cur = norm(u) || sameOrigin();

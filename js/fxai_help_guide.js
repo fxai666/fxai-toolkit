@@ -37,6 +37,9 @@ const DEFAULT_CONFIG = {
             label: "极简画布（不碰节点直接出片）",
             desc: "选素材、填几个空就能出片，新手首选这条路",
             url: "https://www.fxai.site/tool/xgy/console.html",
+            // 外站页面，但页面里的「服务地址」要连当前这台 ComfyUI：
+            // 渲染时按浏览器地址栏现取，云机给 ?instance=实例ID，其它远程地址给 ?srv=主机。
+            passSrv: true,
             badge: "出片",
             color: "linear-gradient(90deg,#ea580c,#db2777)",
         },
@@ -56,6 +59,36 @@ const FIX_W = 600;
 const FIX_H = 484;
 
 function cssText(pairs) { return pairs.join(";"); }
+
+// 当前这台 ComfyUI 的访问前缀（浏览器地址栏的协议+主机，挂在子目录时带上目录）。
+// 端口/域名可能是 127.0.0.1:8188、192.168.x.x:8188，也可能是云机子域
+// （https://<实例ID>-8188.container.x-gpu.com，端口在子域，不是 :8188），只能现取不能写死。
+function currentBase() {
+    const loc = window.location || {};
+    if (!/^https?:$/i.test(loc.protocol || "")) return "";
+    const p = loc.pathname || "/";
+    const cut = p.lastIndexOf("/");            // "/comfy/" 与 "/comfy/index.html" 都取 /comfy；根路径取空
+    return (loc.origin || "") + (cut > 0 ? p.slice(0, cut) : "");
+}
+
+// 在 ? 与 # 之前插参数，别把已有的 hash 顶掉
+function withParam(u, k, v) {
+    const i = u.indexOf("#");
+    const head = i >= 0 ? u.slice(0, i) : u;
+    const tail = i >= 0 ? u.slice(i) : "";
+    return head + (head.indexOf("?") >= 0 ? "&" : "?") + k + "=" + encodeURIComponent(v) + tail;
+}
+
+// 本机回路地址：控制台页面默认就取它，传过去没意义，还会被当成「云端模式」
+function isLoopback(base) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(base);
+}
+
+// 云机子域 https://<实例ID>-<端口>.container.x-gpu.com 里的实例 ID（控制台按 ID 拼其它端口）
+function cloudInstance(base) {
+    const m = String(base || "").match(/^https:\/\/([a-z0-9][a-z0-9_-]{3,63})-\d+\.container\.x-gpu\.com$/i);
+    return m ? m[1].toLowerCase() : "";
+}
 
 function clickable(el) {
     el.style.pointerEvents = "auto";
@@ -113,13 +146,20 @@ app.registerExtension({
                 "display:flex", "flex-direction:column", "gap:7px",
             ]);
             for (const it of DEFAULT_CONFIG.links || []) {
-                // 以 / 开头视为同源页面（如资产库 /fxweb）：用当前访问地址拼，
-                // 并带上 ?srv=，避免用户上次连过别的机器时打开那一台。
+                // 两类都要「以当前访问地址为准」，不能落回本地 127.0.0.1：
+                //   以 / 开头 = 同源页面（如资产库 /fxweb），按当前地址栏拼，带 ?srv= 免得连回上次那台；
+                //   passSrv   = 外站页面但内部要连这台 ComfyUI（如极简画布 console），同样把主机带过去。
                 let href = String(it.url || "");
+                const base = currentBase();
                 if (href.startsWith("/")) {
-                    const origin = /^https?:/i.test(window.location.origin || "") ? window.location.origin : "";
-                    href = origin + href;
-                    if (origin) href += (href.indexOf("?") >= 0 ? "&" : "?") + "srv=" + encodeURIComponent(origin);
+                    href = base + href;
+                    if (base) href = withParam(href, "srv", base);
+                } else if (it.passSrv && base) {
+                    // 接收端（console.js）优先认 ?instance=，其次 ?host=/?url=/?srv=；
+                    // 本机地址不传，让它走自带默认值，避免被判定成云端模式。
+                    const inst = cloudInstance(base);
+                    if (inst) href = withParam(href, "instance", inst);
+                    else if (!isLoopback(base)) href = withParam(href, "srv", base);
                 }
                 const a = document.createElement("a");
                 a.href = href;
