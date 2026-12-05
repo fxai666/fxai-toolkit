@@ -162,7 +162,7 @@ function segmentFrames(avgDur, fps, model) {
     return Math.max(1, Math.round(avgDur * fps));
 }
 
-// 末段合并阈值（秒）：-1 自动（老规则/超分不并）、0 不并、>0 按秒数
+// 末段合并阈值（秒）：-1 自动（平均分段时长 >10 秒按 5 秒，否则 3 秒；超分不并）、0 不并、>0 按秒数
 function resolveTailMergeSeconds(avgDur, model, explicit) {
     const value = Number(explicit);
     if (Number.isFinite(value) && value >= 0) return value;

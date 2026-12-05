@@ -23,11 +23,11 @@ AUDIO_SAMPLE_RATE = 44100
 NO_TAIL_MERGE_MODELS = {"超分", "upscale", "vsr"}
 
 # 末段合并阈值（秒）的取值约定：
-#   -1（自动）  沿用老规则——每段 >10 秒按 5 秒，否则按 3 秒；「超分」不合并
-#    0         不合并  末段剩多少算多少（角色替换这类要送进 H3 的段必须用这个）
+#   -1（自动）  按平均分段时长定——超过 10 秒按 5 秒，否则按 3 秒；「超分」不合并
+#    0         不合并  末段剩多少算多少（角色替换这类要送进 H3 的段用这个）
 #   >0         这个秒数（含）以下的末段并入前一段
 TAIL_MERGE_AUTO = -1.0
-# 自动档的老阈值，改这里会动到所有老工作流的结果，别动
+# 自动档的两个阈值；改动会连带改变存量工作流的分段结果，不要随意动
 TAIL_MERGE_AUTO_LONG = 5.0
 TAIL_MERGE_AUTO_SHORT = 3.0
 TAIL_MERGE_AUTO_LONG_DUR = 10.0
@@ -90,7 +90,8 @@ def parse_keyframe_list(value):
 def resolve_tail_merge_seconds(avg_dur, model, explicit=None):
     """末段合并阈值（秒）。explicit 就是节点上「末段合并秒数」的原始值。
 
-    -1 / 空 = 自动，走老规则；0 = 不合并；>0 = 按这个秒数。
+    -1 / 空 = 自动（平均分段时长超过 10 秒按 5 秒，否则按 3 秒；「超分」不合并）；
+    0 = 不合并；>0 = 按这个秒数。
     """
     try:
         value = float(explicit)

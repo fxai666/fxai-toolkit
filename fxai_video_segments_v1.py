@@ -110,21 +110,21 @@ class FxAiVideoSegmenterV1:
                                "        下一段从它的下一帧开始，首尾不重叠。\n"
                                "LTX     每段帧数向下对齐到 8k+1（LTX latent 步长 8）。\n"
                                "MiniMax 每段按 H3 固定 24fps 折算成 17k+5，再换回源视频帧数。\n"
-                               "超分    和「标准」一样的换算，但自动档末段剩多少算多少、不并入前一段。\n"
+                               "超分    和「标准」一样的换算，但「末段合并秒数」填 -1（自动）时不合并、\n"
+                               "        末段剩多少算多少。\n"
                                "        超分按段吃显存，并进去会把那一段拉长、峰值变高，所以这条链选它。\n"
                                "末段是否合并另看「末段合并秒数」，四种模式的段边界都落在帧号上，\n"
                                "循环切完不漏帧、不重复。"}),
             },
-            # 新加的旋钮一律放 optional：老工作流、技能包里的 API 模板、别人机器上的
-            # 旧 prompt 都没这个字段，required 会被服务端按 required_input_missing 直接拒。
-            # 放在 optional 里缺省就落到 split_segments 的默认值 -1.0（= 老规则），
-            # 谁都不受影响。
+            # 新加的旋钮一律放 optional：只带已有字段的旧 prompt 也能直接跑，
+            # 声明成 required 会被服务端按 required_input_missing 直接拒。
+            # 放在 optional 里，缺省就落到 split_segments 的默认值 -1.0（= 自动）。
             "optional": {
                 "末段合并秒数": ("FLOAT", {
                     "default": -1.00, "step": 0.01, "round": 0.01, "min": -1.0, "max": 120.0,
                     "tooltip": "末段短于这个秒数就并入前一段。\n"
-                               "-1  自动：沿用老规则（每段 >10 秒按 5 秒，否则按 3 秒；"
-                               "「超分」不合并）\n"
+                               "-1  自动：平均分段时长超过 10 秒按 5 秒，否则按 3 秒；"
+                               "「超分」不合并。\n"
                                " 0  不合并：末段剩多少算多少。\n"
                                "     **角色替换 / 送 H3 的段用这个**——并进去会把末段拉到 6~8 秒，\n"
                                "     H3 再向上对齐到 17k+5，那一段就比原片长，整片尾部对不齐。\n"
@@ -179,8 +179,8 @@ class FxAiVideoSegmenterV1:
             tail_raw = -1.0
         if 是否平均分段:
             if tail_seconds > 0:
-                mode_note = "自动" if tail_raw < 0 else f"{tail_raw:.2f} 秒"
-                head += f"\n末段合并：≤ {tail_seconds:.2f} 秒并入前一段（{mode_note}）"
+                auto = "（自动）" if tail_raw < 0 else ""
+                head += f"\n末段合并：≤ {tail_seconds:.2f} 秒并入前一段{auto}"
             else:
                 head += "\n末段合并：不合并，末段剩多少算多少"
         head += (f"\n音轨：帧 {span_start}~{span_start + span_frames - 1}"
