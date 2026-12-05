@@ -1,28 +1,25 @@
 // ==============================================
 // 凤希AI · 打开即加载指定工作流
 // ==============================================
-// 机制说明（2026-12-04 修订 v6）：
+// 机制说明：
 //   ComfyUI 的"默认工作流"本体 = 前端 bundle 里硬编码的 var K（已被 fxai_default_workflow.py 覆盖）
 //   本扩展负责把"打开后真正加载的那个文件"锁死成 TARGETS[0]。
 //
-//   🔴 为什么 v5 仍然失效（2026-12-04 实测，前端 1.60.3）：
-//      store.openWorkflow(wf, {force:true}) 里的第二个参数是**无效的**——store 版签名只有一个参数，
-//      它只做「激活状态 + 标签」，**根本不重绘画布**；真正重画布的是内部 workflowService 的同名方法。
-//      于是"标签名换了、画布还是上一次那条"，严重时前端把旧画布自动存回目标文件（工作流被串写）。
-//
-//   🔴 v6 做法：不再依赖任何 store 的 force 语义，改成
-//      ① 从服务端把目标文件本体读出来（/userdata/<path>，绕开浏览器草稿 Draft.v2 与会话恢复）；
-//      ② 用 app.loadGraphData(json, true, true, wfObj, {...}) 直接重建画布并绑定该工作流；
+//   🔴 不用 store.openWorkflow(wf, {force:true})：store 版签名只有一个参数，只管
+//      「激活状态 + 标签」、不重绘画布，会出现"标签名换了、画布还是上一次那条"，
+//      严重时前端把旧画布自动存回目标文件（工作流被串写）。
+//   🔴 做法：
+//      ① 从服务端读目标文件本体（/userdata/<path>，绕开浏览器草稿 Draft.v2 与会话恢复）；
+//      ② 用 app.loadGraphData(json, true, true, wfObj, {...}) 重建画布并绑定该工作流；
 //      ③ 补 isModified=false，不留"未保存"圆点；隔拍复核，被前端恢复抢回来就再画一次。
-//      这条路走的是前端自己写画布的同一入口，不碰内部单例，跨版本更稳。
+//      走前端自己写画布的同一入口，不碰内部单例，跨版本更稳。
 //
-//   🔴 v6 同时把启动页换成「展示型工作流」（2026-12-04 二次调整，同日三次调整加经验分享）：
-//      启动页 = 信息公示 + 使用帮助 + 经验分享三个纯展示节点（无输入无输出，不参与生成）。
+//   🔴 启动页 = 信息公示 + 使用帮助 + 经验分享三个纯展示节点（无输入无输出，不参与生成）。
 //      多节点工作流的指纹节点会重叠（千问三视图/四视图/图片处理都含 FxAiQwenImage21Edit），
-//      旧草稿恢复时"标签名对、画布是上次那条"仍可能蒙混过关。启动页只有
+//      旧草稿恢复时"标签名对、画布是上次那条"仍可能蒙混；启动页只有
 //      FxAiBrandNotice + FxAiHelpGuide + FxAiExperienceShare 三个节点 + 精确节点数校验，认错概率归零；
 //      即使被串写，坏掉的也只是可再生的展示页。
-//   ⚠️ 2026-11-20 用户要求：**不再自动展开左侧工作流侧边栏**，已移除该逻辑。
+//   ⚠️ 左侧工作流侧边栏不自动展开。
 import { app } from "../../scripts/app.js";
 
 const TARGETS = [
@@ -32,7 +29,7 @@ const TARGETS = [
 ];
 
 // 每个目标工作流必须出现的特征节点（用于校验"画布内容真的换了"）
-// 指录取自云端工作流文件真实节点类型（2026-12-04 核对）
+// 指录取自云端工作流文件真实节点类型
 const FINGERPRINT = {
     "凤希AI使用帮助": ["FxAiBrandNotice", "FxAiHelpGuide", "FxAiExperienceShare"],
     "千问2.1图片处理": ["FxAiQwenImage21Edit"],
@@ -88,7 +85,7 @@ function canvasMatches(targetName) {
     if (!need.every((t) => have.has(t))) return false;
     // 启动页这种"单节点且唯一"的工作流，直接卡死节点数，杜绝旧草稿蒙混。
     // 不比对 widget 值/连线的深签名：loadGraphData 后 litegraph 会重排 id，
-    // 深比必然"永远不相等"，只会导致反复重画（v6 初版实测每开一次多画 3 次）。
+    // 深比必然"永远不相等"，只会导致反复重画（实测每开一次多画 3 次）。
     const exact = EXACT_NODES[targetName];
     if (typeof exact === "number" && (app.graph?._nodes?.length || 0) !== exact) return false;
     return true;

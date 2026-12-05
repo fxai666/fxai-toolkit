@@ -218,7 +218,7 @@ NODE_REGISTRY = [
     ("H3FaceTransformInfo",       "fxai_face_refine",        "凤希AI - H3人脸精修 - 变换信息"),
 
     # 人脸精修 · 轻量链 V2（自研：参考图多角色匹配 + inswapper 换脸 + 自研超分 + 羽化贴回）
-    # V1 与「参考脸提取预览」已于 2026-10-24 下线，能力全部并入 V2。
+    # V1 与「参考脸提取预览」已下线，能力全部并入 V2。
     ("FxAiFaceRestoreLiteV2",     "fxai_face_refine",        "凤希AI - 人脸精修 · 轻量链 V2（全脸）"),
 
     # 循环 / 逻辑 / 清理（自研）

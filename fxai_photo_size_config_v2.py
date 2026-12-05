@@ -49,7 +49,7 @@ class FxAiPhotoSizeConfigV2:
     CATEGORY = "凤希AI/工具"
 
     def process(self, 预设, 宽度, 高度, 反转):
-        # 直接使用界面上实时同步后的宽高数值，不再判断开关
+        # 直接使用界面实时同步后的宽高数值，不看开关
         w = 宽度
         h = 高度
         if 反转:

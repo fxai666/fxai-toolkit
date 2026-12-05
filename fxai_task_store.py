@@ -32,7 +32,7 @@ def _get_current_prompt_id():
     ① 首选 ComfyUI 官方的执行上下文：execution.py 在调用节点 FUNCTION 时用
        CurrentNodeContext(prompt_id, ...) 设了 contextvar，这里读到的就是本节点的
        真实归属，**多条任务并发执行也不会串号**。
-    ② 老版本没有 comfy_execution.utils 时退回扫队列；注意这版 ComfyUI 的
+    ② 缺少 comfy_execution.utils 时退回扫队列；注意这版 ComfyUI 的
        currently_running 是字典（可以同时跑多条），只有「确实只有一条在跑」时
        才认它，多条时宁可不广播也不张冠李戴（把 A 任务的图记到 B 任务名下）。
     """
@@ -72,8 +72,8 @@ def save_result(category, subdir, files, prompt_id=None):
     if not files:
         return
     if not prompt_id:
-        # 以前这里静默 return：结果既不广播也不写库，事后用 /fxai/tasks/result
-        # 拿 prompt_id 去查只会是空的——外面看起来像「图生成了但没结果」。
+        # 不能静默 return：结果既不广播也不写库，事后用 /fxai/tasks/result
+        # 查只会是空的——外面看起来像「图生成了但没结果」，所以这里打日志。
         print("[凤希AI] 广播跳过：未取到 prompt_id，本次产物（%s）未写库，稍后按 id 查也为空"
               % ", ".join(map(str, files)))
         return

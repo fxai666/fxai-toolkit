@@ -192,7 +192,7 @@ class FxAiVideoLoad:
     def resolve_video_path(路径, 索引=-1):
         """把「实际视频路径」或「目录 + 索引」统一成一个视频文件路径。
 
-        一个参数两种用法，是为了不新增输入（新增 widget 会让老工作流的
+        一个参数两种用法，是为了不新增输入（新增 widget 会让已保存工作流的
         widgets_values 整体错位）。
 
         规则（和面板提示一致）：

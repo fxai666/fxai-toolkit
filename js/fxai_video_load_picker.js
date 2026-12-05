@@ -12,7 +12,7 @@
  * 选完回填的是节点本来就有的两个参数：
  *     视频文件夹路径 = 该视频所在目录（绝对路径）
  *     视频索引       = 该视频在这个目录里的排序号
- * 所以后端逻辑、老工作流、序列化格式全都不用动。
+ * 所以后端逻辑、已保存工作流、序列化格式都不用动。
  */
 
 import { app } from "../../scripts/app.js";
@@ -681,7 +681,7 @@ import { api } from "../../scripts/api.js";
             return;
         }
 
-        // 填的是视频文件 → 直接预览这个文件，不再走目录/索引
+        // 填的是视频文件 → 直接预览这个文件，不走目录/索引
         if (isVideoFile(dir)) {
             ui.ph.style.display = "none";
             ui.img.style.display = "block";

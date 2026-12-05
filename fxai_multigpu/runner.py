@@ -115,7 +115,7 @@ def _set_plain(model, name, value):
 
     `nn.Module.__setattr__` 只接受 Module / Parameter，普通对象会被拒。所以要先把
     名字从 `_modules` 里摘掉，再写进实例 `__dict__` —— 这样 `model.name` 走的是
-    普通属性查找，`state_dict()` 里也不再出现它。
+    普通属性查找，`state_dict()` 里不出现它。
     """
     model._modules.pop(name, None)
     model.__dict__[name] = value

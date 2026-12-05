@@ -45,7 +45,7 @@ class HostExchange:
             full = ex.all_gather_rows(local)
         ex.run(body)
 
-    缓冲按 (key, 形状, dtype) 复用，跑起来之后不再分配。
+    缓冲按 (key, 形状, dtype) 复用，跑起来之后不分配。
     """
 
     def __init__(self, devices, chunks=1, min_chunk_bytes=1 << 20, tag=""):
@@ -263,7 +263,7 @@ class HostExchange:
 
         # 主机缓冲不能直接加到显存张量上，先落到显存暂存区。
         # 只开**一个** [n,k] 槽轮流用：2 卡时 world*n*k 会白占一整份（S=39000 时
-        # 838 MiB），改成单槽后每次 copy→add 立刻回收，峰值砍掉一半。
+        # 838 MiB）；单槽后每次 copy→add 立刻回收，峰值减半。
         staging = self._db(key, (n_local, k), dtype)
         out = local if inplace else local.clone()
         for s in range(self.world):

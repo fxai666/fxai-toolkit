@@ -2,11 +2,11 @@
 # Licensed under MIT License
 # 商用需购买商业授权
 
-"""凤希AI · 异常自愈守卫（显存/内存异常不再带崩服务）
+"""凤希AI · 异常自愈守卫（显存/内存异常不中断服务）
 
 为什么要这个模块
 ================
-2026-10-30 23:25 实测：第 2 段开始 "Model Initializing" 时整条服务被打死，
+第 2 段开始 "Model Initializing" 时整条服务会被打死，
 `/system_stats` 返回 500、队列卡在 running 1，只能重启进程。日志链是：
 
     torch.AcceleratorError: CUDA error: out of memory      ← pinned_memory._steal_pin
@@ -34,7 +34,7 @@ L1  **认得出 OOM**：把 `is_oom()` 包一层，`aimdo memory compile error`�
     但进程是干净的，队列能接着跑下一个任务。
 
 L2  **清理链路不二次崩**：`HostBuffer.truncate / unregister / register` 失败
-    只记日志、不再抛。清理失败 ≠ 执行失败，不该中断整条 prompt。
+    只记日志、不抛异常。清理失败 ≠ 执行失败，不该中断整条 prompt。
 
 L3  **硬回收 recover()**：清异步 CUDA 错误 → 卸模型 → 清显存池 → 回收 IPC
     → gc → 重置 pinned 记账 → 收缩工作集。可反复调用，幂等。
@@ -90,7 +90,7 @@ _PREFLIGHT_LOCK = threading.Lock()
 _ENABLED = os.environ.get("FXAI_GUARD", "1") != "0"
 _VERBOSE = os.environ.get("FXAI_GUARD_LOG", "1") != "0"
 # 任务跑完自动把模型和缓存放掉。默认开 —— 不放的话跑完一条 32G 模型的活儿，
-# 进程会一直占着 ~69G 内存（实测 2026-10-31 00:10：跑完仍占 69.17G / 显存 6.2G）。
+# 进程会一直占着约 69G 内存（跑完仍占 69G / 显存 6.2G）。
 # 代价：下次开跑要重新 stage 一遍权重（约 1-2 分钟）。要连续调参就设 0。
 _AUTO_FREE = os.environ.get("FXAI_AUTO_FREE", "1") != "0"
 # 提交前自动清理：队列空时先把上一条任务留下的显存/内存/执行缓存清干净再入队。
@@ -176,7 +176,7 @@ def recover(reason="手动", quiet=False, shrink=False):
     :param shrink: 是否强制收缩进程工作集（SetProcessWorkingSetSize）。
         默认 **False** —— 它会把 staged 的 32.4G 权重换出到页面文件，
         下一段重新 stage 时「模型初始化」从 1 分 15 秒涨到 28 分 51 秒
-        （2026-10-31 01:25 实测）。只有手动排查/要立刻把内存还给系统时才开。
+        。只有手动排查/要立刻把内存还给系统时才开。
     """
     import comfy.model_management as mm
     import torch
@@ -342,7 +342,7 @@ def _patch_auto_free():
     """整条任务跑完（成功或失败）自动释放模型与显存/内存，并记下 executor。
 
     ComfyUI 默认「跑完不卸载」，为的是下次跑得快。代价是跑完一条 32G 模型的活儿，
-    进程会一直占着 69G 内存不放 —— 实测 2026-10-31 00:10。手动 `POST /free`
+    进程会一直占着 69G 内存不放。手动 `POST /free`
     能放掉（69.17G → 5.95G），这里把它做成自动的。
 
     提交前预检要拿这个 executor 清执行缓存，所以即使 FXAI_AUTO_FREE=0
@@ -626,7 +626,7 @@ async def guard_recover(request):
     from aiohttp import web
     reason = "接口调用"
     # 默认不收缩工作集：SetProcessWorkingSetSize 会把 staged 权重换出到页面文件，
-    # 下一段「模型初始化」从 1:15 涨到 28:51（2026-10-31 01:25 实测）。
+    # 下一段「模型初始化」从 1:15 涨到 28:51。
     # 整批任务跑完、确实要把内存还给系统时才显式传 {"shrink": true}。
     shrink = False
     try:

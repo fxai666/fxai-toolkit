@@ -145,7 +145,7 @@ def save_relay(frames, audio, 段序号, fps=24, count=RELAY_FRAMES, source=""):
     # 🔴 .clone() 一个都不能省：frames[-count:] 是切片**视图**，数据显示只有 count 帧，
     # 但底层 storage 仍指着整段视频（192 帧 ≈ 1.93GB）。.cpu() 在数据本来就在 CPU 时
     # 直接返回原对象、不复制，torch.save 又是照 storage 而非照视图写盘 ——
-    # 结果是「只存 1 帧」却写出 1.94GB（实测 2026-11-28）。clone 强制切成独立小块（1 帧约 10MB）。
+    # 结果是「只存 1 帧」却写出 1.94GB。clone 强制切成独立小块（1 帧约 10MB）。
     tail = frames[-count:].detach().cpu().clone()
     # 亮度统一移到读入端做（测试阶段只在读入端调整），这里原样落盘 PT。
     # _flatten_luma 保留在此模块，供 V2 读入端 import 调用。

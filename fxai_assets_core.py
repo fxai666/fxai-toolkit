@@ -146,11 +146,11 @@ def clean_rel(rel):
 def resolve(rel):
     """相对路径 → 绝对路径。
 
-    只校验「字面路径」不逃出 ROOT（拦 `..`、盘符、非法字符），**不再用 realpath 拦软链**。
+    只校验「字面路径」不逃出 ROOT（拦 `..`、盘符、非法字符），**不用 realpath 拦软链**。
 
     原因：素材库就是为了资源共享，image/pose、image/clothes 这类目录经常是指向别的盘的
-    符号链接 / 目录联接（例如 /i/posegallery/repo/img）。原来的 realpath 校验会把它们
-    全部判成「路径越界」，点进去就报错，等于把挂进来的素材全废了。
+    符号链接 / 目录联接（例如 /i/posegallery/repo/img）。realpath 会把它们解析到 ROOT
+    之外、判成「路径越界」，点进去就报错，等于把挂进来的素材全废了。
     链接本身是 ROOT 内的一个条目，进不进得去由文件系统决定，不由字符串强度决定。
     """
     rel = clean_rel(rel)

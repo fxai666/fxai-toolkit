@@ -21,8 +21,8 @@ var NODE_MARGIN = 10;      // ComfyUI 给 DOM widget 左右各留的空
 var FIXED_WIDTH = ROW_MIN_WIDTH + CONTAINER_PADDING_RIGHT + NODE_MARGIN * 2 + 60;
 
 // 把内层容器的宽度钉在节点真实宽度上。
-// 之前这里写死 minWidth:800px，节点被拉宽后容器还停在 800，
-// 右边就空出一大片；窄的时候又被压成 shrink-to-fit，台词列被挤成一条缝。
+// minWidth 不能写死：拉宽后容器停在原值、右边空一大片；窄了又压成 shrink-to-fit，
+// 台词列被挤成一条缝。
 function syncContainerWidth(node) {
     var el = node && node.scrollContainer;
     if (!el) return;
@@ -33,8 +33,8 @@ function syncContainerWidth(node) {
         el.style.width = w + "px";
         el.style.minWidth = w + "px";
     }
-    // 内容曾经溢出过会把 scrollLeft 顶到非 0（一点台词输入框浏览器就把它滚进来了），
-    // 表头/序号列就被推到节点左边看不见、右边却空一片。这里每帧归零。
+    // 内容溢出会把 scrollLeft 顶到非 0（输入框一聚焦就会触发），表头/序号列被推到左边看不见，
+    // 右边空一片；这里每帧归零。
     if (el.scrollLeft) el.scrollLeft = 0;
 }
 
@@ -143,7 +143,7 @@ app.registerExtension({
             var r = onConfigure ? onConfigure.apply(this, arguments) : void 0;
             if (!o || !o.widgets_values) return r;
 
-            // 老工作流里可能存着更窄的节点，加载后统一顶到最小宽度再排
+            // 已保存工作流里可能存着更窄的节点，加载后统一顶到最小宽度再排
             var self = this;
             setTimeout(function () { applyNodeWidth(self); }, 0);
 

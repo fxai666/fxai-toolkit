@@ -27,7 +27,7 @@ def scene_relay_flag(item):
 
     场景续接按场景单独控制：每行自己决定本段要不要接上一段的续帧，
     所以这个开关挂在「影视剧场数据解析 / 场景加载器」上，
-    由当前行数据决定，不再由生成控制器给一个全局总开关。
+    由当前行数据决定，不由生成控制器给全局总开关。
     """
     if not isinstance(item, dict):
         return False
@@ -65,7 +65,7 @@ class FxAiScreenLoad:
         }
 
     # 输出槽位只往后追加：第 6 槽放在最后，
-    # 老工作流前 5 个槽位的连线一根都不用重连。
+    # 已保存工作流前 5 个槽位的连线不用重连。
     RETURN_TYPES = ("STRING", "IMAGE", "INT", "LIST", "LIST", "BOOLEAN")
     RETURN_NAMES = ("台词", "素材", "帧数", "参考音色", "音频", "场景续接")
 

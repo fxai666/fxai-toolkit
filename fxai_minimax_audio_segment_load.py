@@ -4,7 +4,7 @@
 #
 # MiniMax H3 专用音频分段加载：把长音频按分段时长列表切出当前段。
 # 分段时长列表由 fxai_audio_segments_v2（目标模型=MiniMaxH3）按 17k+5 对齐后输出，
-# 每段已是真正的生成时长，这里直接换算帧数切片，不再重复对齐。
+# 每段已是真正的生成时长，这里直接换算帧数切片，不重复对齐。
 
 import datetime
 from fxai_task_store import broadcast

@@ -117,7 +117,7 @@ class FxAiH3RegionMask:
         r_grow = int(round(max(0, 扩展) / 16.0))
         r_feather = int(round(max(0, 羽化) / 16.0))
         if 扩展 < 0:
-            # 负扩展 = 收缩，用最大池化做不了，改成先反选再膨胀再反选
+            # 负扩展 = 收缩；最大池化做不到收缩，先反选再膨胀再反选
             r_shrink = int(round(abs(扩展) / 16.0))
             if r_shrink > 0:
                 m = 1.0 - _grow(1.0 - m, r_shrink)

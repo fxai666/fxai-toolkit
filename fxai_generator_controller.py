@@ -8,7 +8,7 @@ class FxAIGeneratorController:
     FUNCTION = "process"
 
     # 返回值：增加了处理后的宽度、高度
-    # 场景续接已挪到「影视剧场数据解析 / 场景加载器」按场景输出，这里不再有总开关
+    # 场景续接由「影视剧场数据解析 / 场景加载器」按场景输出，这里没有总开关
     RETURN_TYPES = ("LIST", "INT", "INT", "INT", "INT", "INT", "INT","INT", "INT","INT","BOOLEAN")
     RETURN_NAMES = (
         "分段时长列表",

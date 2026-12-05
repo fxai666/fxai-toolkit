@@ -17,7 +17,7 @@
 
 1. **权重直落显存，不经 CPU 中转**
    上游走 `safe_open` 逐 key 取出 → 转 dtype → 攒成完整 dict → `load_state_dict`。
-   模型先在 CPU 上按 fp32 建好（5.2GB），再拷去显存。这里改为：模型骨架建在
+   模型先在 CPU 上按 fp32 建好（5.2GB），再拷去显存。这里：模型骨架建在
    `meta` 设备上（零显存），权重逐 key 直接 `.to(device, dtype)` 落到 GPU，
    `assign=True` 让参数直接指向这块显存。峰值只等于最终权重体积，
    加载期间内存里只留一份权重。
@@ -216,7 +216,7 @@ class Vosr2Engine:
             p.requires_grad_(False)
 
         # Qwen VAE：上游默认 fp32，但 encode+decode 是整条链路里最贵的一段，
-        # bf16 可把耗时砍半且画质差异肉眼不可见。默认 bf16，老卡不支持就退回 fp32。
+        # bf16 可把耗时砍半且画质差异肉眼不可见。默认 bf16；显卡不支持 bf16 时退回 fp32。
         vae_dtype = dtype if torch.cuda.is_bf16_supported() else torch.float32
         vae = AutoencoderKLQwenImage2D.from_pretrained(vae_dir).eval().to(
             device=self.device, dtype=vae_dtype)

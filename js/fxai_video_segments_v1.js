@@ -225,8 +225,8 @@ function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTai
 // ---------- 上传 ----------
 /**
  * 传到指定目录（dir 为空 = 视频库）。
- * 返回后端的完整回执 {name, path, rel, dir, index, size}，
- * 以前走 /upload/image 只回一个文件名，落到 input 下就找不着了。
+ * 返回后端的完整回执 {name, path, rel, dir, index, size}；
+ * /upload/image 只回一个文件名、落到 input 下就找不着，所以这里要完整回执。
  */
 async function uploadFile(file, dir, onProgress) {
     const body = new FormData();
@@ -879,7 +879,7 @@ app.registerExtension({
 
         const originalOnConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function (info) {
-            // 老工作流存下来的是「7 个参数 + 面板留的一个空串」。
+            // 已保存工作流存下来的是「7 个参数 + 面板留的一个空串」。
             // 「末段合并秒数」插在「目标模型」后面，直接按位读会把那个空串
             // 当成秒数（-1 自动就失效了），所以载入时先把默认值补进去。
             const values = info?.widgets_values;

@@ -46,7 +46,7 @@ def _malloc_trim():
 
     这是整条链上唯一能真正降低 RSS 的一步：gc.collect() 只把对象标成可回收，
     空闲出来的堆仍在进程里，内核看不到，容器照样按 RSS 记账。分段循环跑久了
-    就会一路涨到容器内存上限被 OOM 杀掉（2026-12-01 超分第 8 段就是这么崩的）。
+    就会一路涨到容器内存上限被 OOM 杀掉（超分第 8 段就是这么崩的）。
 
     Windows 没有对应机制，返回 False；不要用 SetProcessWorkingSetSize 顶替，
     那是强制换出到页面文件，下一段读回来能慢 20 倍（见 fxai_video_save 注释）。
@@ -76,8 +76,8 @@ def _comfy_outputs_cache():
         693:  self.caches = CacheSet(...)        ← PromptExecutor 上的属性叫 caches
         149:  self.outputs = RAMPressureCache()  ← 缓存本体在 CacheSet 里
     所以路径是 executor.caches.outputs，**不是** executor.outputs。
-    2026-12-01 第一版写成了 getattr(obj, "outputs")，PromptExecutor 上没这个属性，
-    直接拿到 None，整段强制清缓存形同没写（日志「清缓存 0.0G」就是这个原因）。
+    写成 getattr(obj, "outputs") 会拿到 None（PromptExecutor 上没这个属性），
+    强制清缓存形同没写（日志「清缓存 0.0G」就是这个原因）。
 
     官方没暴露引用（main.py 里只是个局部变量 e），只能从 gc 里捞一次并记住。
     捞不到不算错（ComfyUI 改内部结构时会这样），返回 None，清理退化成 gc +
@@ -94,7 +94,7 @@ def _comfy_outputs_cache():
         for obj in _gc.get_objects():
             if type(obj).__name__ != "PromptExecutor":
                 continue
-            # 新版：executor.caches.outputs；旧版兜底：executor.outputs
+            # 优先 executor.caches.outputs；没有 caches 时用 executor.outputs
             holder = getattr(obj, "caches", None)
             cand = getattr(holder, "outputs", None) if holder is not None \
                 else getattr(obj, "outputs", None)
@@ -129,7 +129,7 @@ def _free_comfy_cache(free_gib=40.0):
     当前这一轮 prompt 用过的缓存永远不淘汰。分段循环 10 段跑在**同一个 prompt**
     里（日志里 "Prompt executed in" 只在最后出现一次），于是每段的源帧（1.3G）
     和超分输出帧（5.2G）就这么一段一段攒着，56G 一到就被内核 OOM 整容器杀掉。
-    2026-12-01 连崩两次，两次都停在第 8 段、日志无 traceback。
+    连崩两次，都停在第 8 段、日志无 traceback。
 
     注：--cache-none 救不了这个场景，它只在 prompt 结束时清缓存；而我们是
     prompt 内部循环，等不到那个时机。只有 free_active=True 能突破那层保护。
@@ -192,14 +192,14 @@ def release_after_save(index=-1):
     """保存节点存完之后的统一清理。三个视频保存节点共用这一份，别各写各的。
 
     🔴 **无条件执行**：只要保存节点跑完就立刻做完整清理，没有开关、没有判断。
-    用户 2026-12-01 定死：清理是代码自带行为，不对外暴露控件。
+    清理是代码自带行为，不对外暴露控件。
 
     为什么必须清：ComfyUI 的执行缓存会把每段的节点输出原样留着（超分后 5.2G +
     源帧 1.3G = 6.5G/段），而 RAMPressureCache 有条铁律 ——
         if not free_active and self.used_generation[key] == self.generation: continue
     同一轮 prompt 用过的缓存永不淘汰。分段循环 10 段全在一个 prompt 里
     （"Prompt executed in" 只在最后出现一次），于是缓存一路攒到撞穿容器内存上限，
-    被内核 OOM 整容器杀掉（2026-12-01 连崩三次，三次都停在第 8 段、无 traceback）。
+    被内核 OOM 整容器杀掉（连崩三次，三次都停在第 8 段、无 traceback）。
     实测每段清一次只多 4.2 秒，第 5 段能把常驻 35.1G 砸回 8.9G，第 10 段 33.4G→7.3G。
 
     缓存对这种循环没有任何收益：每段帧区间不同，上游必然重算，命中率 0，留着只占内存。
@@ -221,7 +221,7 @@ def release_after_save(index=-1):
             after = float(info.get("rss_after") or 0.0)
             freed = float(info.get("cache_freed") or 0.0)
             # 常驻内存的降幅才是「真正还给系统」的量；清掉的缓存大部分只是腾空在
-            # 进程内部给下一段复用，两个数字不能相加（2026-12-01 用户读不懂日志）。
+            # 进程内部给下一段复用，两个数字不能相加，别加在一起报。
             back = max(0.0, before - after)
             detail = (f"踢掉 {freed:.1f}G 旧帧（腾空给下一段复用）；" if freed > 0
                       else "没找到执行缓存，只做了内存回收；")

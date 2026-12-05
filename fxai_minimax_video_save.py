@@ -242,7 +242,7 @@ class FxAiMiniMaxVideoSave:
                     "default": "关闭",
                     "tooltip": "对输出音频用 FFmpeg afftdn 抑制稳态底噪/嘶声"}),
             },
-            # 清理缓存是代码内置行为，不对外暴露开关（2026-12-01 用户定死）。
+            # 清理缓存是代码内置行为，不对外暴露开关。
         }
 
     def run(self, 图片序列, 目录, 生成帧数, 帧率FPS, 视频序号, 音频, 音频去噪="关闭"):

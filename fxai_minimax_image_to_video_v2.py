@@ -242,7 +242,7 @@ class FxAiMiniMaxImageToVideoV2:
                     "options": ["音色参考", "原音频", "系统生成"],
                     "default": "音色参考",
                     "tooltip": "音色参考=外置音频仅作音色参考，模型生成内容；原音频=外置音频锁进音频通道，输出音频即源音频（唱歌/数字人口播）；系统生成=外置音频不参与，模型自由生成"}),
-                # ↓ 新增项一律追加在最后，绝不打乱老工作流已保存的输入槽位顺序
+                # ↓ 新增项一律追加在最后，保证已保存工作流的输入槽位顺序不错位
                 "参考视频": ("IMAGE", {
                     "tooltip": "参考视频帧序列（一整段视频的帧批）。送进 <Video 1>，只参考动作/镜头/背景，"
                                "不硬锁原主体 —— 角色替换就靠它。会自动裁到生成帧数并对齐 17k+5 网格"}),
@@ -253,7 +253,7 @@ class FxAiMiniMaxImageToVideoV2:
                                "让分段接缝两侧画面连续（色调/姿态不跳）。\n"
                                "**不占 <Picture N> 序号** —— 提示词里的 <Picture 1> 永远还是角色参考图，\n"
                                "所以段数再多身份也不会逐段漂。不接则没有接缝锚点，两侧画面可能跳变。"}),
-                # ↓ 场景续接不再有开关：上一段勾了「场景续接」才会留下 <本序号>.pt，
+                # ↓ 场景续接没有开关：上一段勾了「场景续接」才会留下 <本序号>.pt，
                 # 文件在就接、不在就硬切。判断只发生在写端，读取端不重复判断。
                 "续接段序号": ("INT", {
                     "default": 0, "min": 0,
@@ -294,7 +294,7 @@ class FxAiMiniMaxImageToVideoV2:
         keyframes = []
         ref_images = []
         # 第 0 帧的几何锚定位只有一个：首帧图先占着，续接帧读到时**替换**它。
-        # ref_images（<Picture N> 图片引用）完全不动 —— 首帧/尾帧/参考图老逻辑照旧，
+        # ref_images（<Picture N> 图片引用）完全不动 —— 首帧/尾帧/参考图的取值规则不变，
         # 续帧只做 keyframes 几何锚定，不占 Picture 序号。
         frame0_pos = None
         if 首帧图片 is not None:
@@ -319,10 +319,10 @@ class FxAiMiniMaxImageToVideoV2:
             print("[凤希AI] 场景续接读取失败（按无引导继续）：%s: %s" % (type(e).__name__, e))
 
         if guide_frames is not None and guide_frames.shape[0] > 0:
-            # 🔴 测试版（用户 2026-11-27 09:01）：续帧只传**最后 1 帧**，不再铺满 5 帧。
+            # 🔴 续帧只传**最后 1 帧**，不铺满 5 帧。
             # 5 帧铺满会把上一段的旧场景连着 5 个时间点一起钉进 DiT 硬条件，
             # 换场景时新场景压不过去；单帧只锚第 0 帧的接缝画面，之后交给提示词。
-            # 单帧没有帧间亮度差，不再需要 _flatten_luma 拉平（要回 5 帧再恢复调用）。
+            # 单帧没有帧间亮度差，不需要 _flatten_luma 拉平。
             tail = guide_frames[-1:]
             guide = _resize(tail[..., :3], 宽度, 高度, "disabled")
             kf_latent = 视频VAE.encode(guide)
@@ -426,7 +426,7 @@ class FxAiMiniMaxImageToVideoV2:
                 audio_latent, ref_audio_t = _encode_ref_audio(音频VAE, audio)
                 # 原音频 模式：外置音频 fit 到目标音频时长（整段锁进音频通道）。
                 # 音色参考 模式：参考保持原始长度（官方独立 ref_audio 同款），
-                # 不再拉伸/补零——零 latent 不在分布内，全长对齐还会诱发模型
+                # 不拉伸/补零——零 latent 不在分布内，全长对齐还会诱发模型
                 # 跟读参考内容而不是只取音色；超过 VOICE_REF_MAX_SECONDS 截断。
                 if i == 0 and 音频模式 == "原音频":
                     audio_latent = _fit_audio_latent(audio_latent, template_audio)

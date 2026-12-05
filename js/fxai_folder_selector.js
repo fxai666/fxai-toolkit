@@ -53,7 +53,7 @@ window.FxAiFolderSelector = function (initSubdir) {
         searchWrap.appendChild(searchInput);
         searchWrap.appendChild(searchClearBtn);
 
-        // 目录列表容器 修改为网格三列布局
+        // 目录列表容器：四列网格
         var folderWrap = document.createElement("div");
         folderWrap.style.cssText = "flex:1; overflow-y:auto; display: grid; grid-template-columns: repeat(4, 1fr); gap:8px; padding:4px;";
         modal.appendChild(folderWrap);

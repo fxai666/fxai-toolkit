@@ -6,7 +6,7 @@
 不依赖 ComfyUI/input/ 下的任何图片文件，也不需要连线。
 
 别人装了 fxai-toolkit 就有这个节点，横幅图随节点走，永远不会因为
-工作流目录里缺图而红节点 —— 这正是替代旧版 LoadImage 品牌条的原因。
+工作流目录里缺图而红节点 —— 这就是不用 LoadImage 做品牌条的原因。
 
 无输入、无输出、OUTPUT_NODE；version widget 仅供内部追踪横幅版本。
 """

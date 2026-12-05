@@ -809,7 +809,7 @@ _SELECT_MODES = [
 # Values a saved workflow may still hold. The front end rewrites them on load, reading the
 # retired select_order to decide which direction a positional mode meant; this is the
 # backstop for anything that reaches the node without passing through it, an API call
-# against an old workflow being the usual case.
+# against a saved workflow being the usual case.
 #
 # Direction cannot be recovered here - the widget that carried it is gone - so the
 # positional modes assume what select_order defaulted to, which was "descending". That
@@ -1064,8 +1064,8 @@ class H3FaceTrackCrop:
                                "moves are slow, so heavy smoothing here costs nothing."}),
                 "smooth_method": (["gaussian", "savgol", "moving_average"], {"default": "gaussian",
                     "tooltip": "gaussian: best jitter rejection. savgol: preserves the shape of "
-                               "a push-in better at large windows. moving_average: the old "
-                               "boxcar, leaves residual jitter."}),
+                               "a push-in better at large windows. moving_average: plain "
+                               "boxcar average, leaves residual jitter."}),
                 "size_mode": (["max_of_clip", "per_frame"], {"default": "per_frame",
                     "tooltip": "per_frame: constant face-fraction in every crop (correct for "
                                "push-ins). max_of_clip: one size for the whole video, only "
@@ -2192,8 +2192,8 @@ class H3FaceStitch:
                 # OPTIONAL, not required - adding a required input breaks every existing
                 # workflow and API caller with "Required input is missing".
                 "feather_scales_with_crop": ("BOOLEAN", {"default": False,
-                    "tooltip": "Old behaviour: treat feather as CANVAS pixels, so the blend "
-                               "narrows as the crop shrinks. Leave off."}),
+                    "tooltip": "Treat feather as CANVAS pixels: the blend narrows as the crop "
+                               "shrinks. Leave off."}),
                 "masks": ("MASK", {
                     "tooltip": "Optional per-frame paste masks in CANVAS space, e.g. from "
                                "H3 Face Mask (SAM). Overrides paste_region. This is the "

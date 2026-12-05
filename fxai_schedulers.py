@@ -3,7 +3,7 @@
 # 商用需购买商业授权
 
 # 自定义采样调度器注册处：工作流里写死的调度器名必须能在这里查到，否则报 invalid scheduler。
-# beta57 原先由 RES4LYF 注册，实际只是核心 beta_scheduler 换了一组超参，那个包已移除。
+# beta57 = 核心 beta_scheduler 换一组超参（不依赖 RES4LYF）。
 # 新增调度器往 _SCHEDULERS 加一条即可，名称要与工作流里的一致。
 
 from functools import partial

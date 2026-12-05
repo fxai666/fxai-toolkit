@@ -99,7 +99,7 @@ class FxAiH3LatentStitcher:
             video = torch.cat([va, vb], dim=2)
 
         out = copy.copy(前段潜空间)
-        # 拼完的潜空间覆盖多段，原来的 noise_mask 已经对不上长度
+        # 拼完的潜空间覆盖多段，noise_mask 的长度对不上，直接去掉
         out.pop("noise_mask", None)
 
         if aa is None:

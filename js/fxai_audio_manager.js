@@ -272,7 +272,6 @@ function addUI(node) {
             listDiv.innerHTML = "";
             if (err) return;
 
-            // 原 for...of 改为标准 for 循环
             for (var fIdx = 0; fIdx < files.length; fIdx++) {
                 var file = files[fIdx];
                 var item = document.createElement("div");

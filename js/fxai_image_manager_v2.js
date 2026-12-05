@@ -144,7 +144,7 @@ function addUI(node) {
     dropArea.textContent = "📥 拖拽图片到这里上传（支持多图）";
     container.appendChild(dropArea);
 
-    // 按钮区域 提前定义，修复之前 childNodes 硬编码取值BUG
+    // 按钮区域提前定义：childNodes 下标会随布局变化，不能硬编码取值
     var btnDiv = document.createElement("div");
     btnDiv.style.display = "flex";
     btnDiv.style.gap = "8px";

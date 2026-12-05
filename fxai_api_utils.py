@@ -1470,7 +1470,7 @@ async def task_delete(request):
 
 
 # ===================== 统一文件下载（按令牌，本地/远端通用） =====================
-# 配合客户端「全部走 HTTP 接口」模式：不再让客户端直接读 <ComfyUI>/fxai 本地目录，
+# 配合客户端「全部走 HTTP 接口」模式：客户端不直接读 <ComfyUI>/fxai 本地目录，
 # 而是把 /fxai/tasks/result 返回的 url 令牌（如 "image/mv_scene|scene1.png"）原样传回，
 # 由服务端解析到 <comfy_root>/fxai/<category>/<subdir>/<file> 并吐出文件。
 # 这样无论 ComfyUI 在本地还是远端服务器，客户端只需一个 comfy_url 基址即可下载。
@@ -1826,7 +1826,7 @@ async def node_update(request):
     logs.append(f"更新完成，当前版本：{new_commit}")
     return web.json_response({"status": "ok", "message": "更新完成", "logs": logs, "new_commit": new_commit})
 
-# ===================== 音频分段 API（V1 - 旧版，保留兼容） =====================
+# ===================== 音频分段 API（V1，兼容保留） =====================
 MAX_MARKERS = 64
 
 def _seg_strip_path(path):

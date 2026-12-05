@@ -110,7 +110,7 @@ def replace_video_audio(video_path, audio_path):
         
     try:
         # 画面长度为准：音轨补静音到画面时长再硬收到同一时长。
-        # 原来这里是裸 -shortest，音轨短一点点就会把视频尾部帧砍掉。
+        # 裸 -shortest 会在音轨短一点时砍掉视频尾部帧；这里按画面时长补静音再硬收。
         dur = probe_duration(video_path)
         tail = (['-af', 'apad=whole_dur=%.6f' % dur, '-t', '%.6f' % dur]
                 if dur > 0 else [])
