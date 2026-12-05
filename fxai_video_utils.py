@@ -19,12 +19,9 @@ VIDEO_EXTENSIONS = ('.mp4', '.avi', '.mov', '.mkv', '.flv', '.wmv', '.mpeg', '.m
 H3_FPS = 24
 AUDIO_SAMPLE_RATE = 44100
 
-# 这些「目标模型」在「自动」档下不做末段合并：填多少秒就切多少秒，末段剩多少算多少
-NO_TAIL_MERGE_MODELS = {"超分", "upscale", "vsr"}
-
 # 末段合并阈值（秒）的取值约定：
-#   -1（自动）  按平均分段时长定——超过 10 秒按 5 秒，否则按 3 秒；「超分」不合并
-#    0         不合并  末段剩多少算多少（角色替换这类要送进 H3 的段用这个）
+#   -1（自动）  按平均分段时长定——超过 10 秒按 5 秒，否则按 3 秒
+#    0         不合并  末段剩多少算多少（角色替换、超分这类按段吃显存的链路用这个）
 #   >0         这个秒数（含）以下的末段并入前一段
 TAIL_MERGE_AUTO = -1.0
 # 自动档的两个阈值；改动会连带改变存量工作流的分段结果，不要随意动
@@ -87,11 +84,12 @@ def parse_keyframe_list(value):
     return [max(0.0, float(x)) for x in raw]
 
 
-def resolve_tail_merge_seconds(avg_dur, model, explicit=None):
+def resolve_tail_merge_seconds(avg_dur, model=None, explicit=None):
     """末段合并阈值（秒）。explicit 就是节点上「末段合并秒数」的原始值。
 
-    -1 / 空 = 自动（平均分段时长超过 10 秒按 5 秒，否则按 3 秒；「超分」不合并）；
+    -1 / 空 = 自动（平均分段时长超过 10 秒按 5 秒，否则按 3 秒）；
     0 = 不合并；>0 = 按这个秒数。
+    model 保留为第二个位置参数，调用方按原顺序传参即可，阈值与它无关。
     """
     try:
         value = float(explicit)
@@ -99,8 +97,6 @@ def resolve_tail_merge_seconds(avg_dur, model, explicit=None):
         value = TAIL_MERGE_AUTO
     if value >= 0:
         return value
-    if str(model or "").strip().lower() in NO_TAIL_MERGE_MODELS:
-        return 0.0
     return TAIL_MERGE_AUTO_LONG if avg_dur > TAIL_MERGE_AUTO_LONG_DUR else TAIL_MERGE_AUTO_SHORT
 
 
@@ -151,13 +147,13 @@ def build_frame_segments(total_frames, fps, keyframes, skip_initial, include_tai
         cursor += take
 
     # 末段太短并入前一段。阈值由「末段合并秒数」决定：
-    #   自动(-1)：和音频分段器V2一致——>10 秒按 5 秒，否则 3 秒；「超分」不并；
+    #   自动(-1)：>10 秒按 5 秒，否则 3 秒；
     #   0       ：不并，末段剩多少算多少（角色替换要送进 H3，段长必须可预期，
     #             并进去会把末段拉到 6~8 秒，H3 再向上对齐到 17k+5，那一段就会
     #             比原片长，拼完整片尾部对不齐）；
     #   >0      ：按填的秒数。
     # 并进去会把那一段拉长，显存峰值按合并后的长度算（5 秒变 8 秒），
-    # 短片还会被并成「整片一段」，反而更容易爆显存——所以「超分」自动档不并。
+    # 短片还会被并成「整片一段」，反而更容易爆显存——超分这类链路填 0。
     tail_seconds = resolve_tail_merge_seconds(avg_dur, model, tail_merge)
     threshold = round_half_up(tail_seconds * fps) if tail_seconds > 0 else 0
     if threshold > 0 and len(out) >= 2 and out[-1][1] <= threshold:

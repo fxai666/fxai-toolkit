@@ -162,12 +162,10 @@ function segmentFrames(avgDur, fps, model) {
     return Math.max(1, Math.round(avgDur * fps));
 }
 
-// 末段合并阈值（秒）：-1 自动（平均分段时长 >10 秒按 5 秒，否则 3 秒；超分不并）、0 不并、>0 按秒数
-function resolveTailMergeSeconds(avgDur, model, explicit) {
+// 末段合并阈值（秒）：-1 自动（平均分段时长 >10 秒按 5 秒，否则 3 秒）、0 不并、>0 按秒数。
+function resolveTailMergeSeconds(avgDur, explicit) {
     const value = Number(explicit);
     if (Number.isFinite(value) && value >= 0) return value;
-    const name = String(model || "").trim().toLowerCase();
-    if (name === "超分" || name === "upscale" || name === "vsr") return 0;
     return avgDur > 10 ? 5 : 3;
 }
 
@@ -213,7 +211,7 @@ function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTai
     }
 
     // 末段合并阈值（帧）。0 = 不并，末段剩多少算多少。
-    const tailSeconds = resolveTailMergeSeconds(avgDur, model, tailMerge);
+    const tailSeconds = resolveTailMergeSeconds(avgDur, tailMerge);
     const threshold = tailSeconds > 0 ? Math.round(tailSeconds * fps) : 0;
     if (threshold > 0 && out.length >= 2 && out[out.length - 1].count <= threshold) {
         const tail = out.pop();
@@ -441,7 +439,7 @@ function buildEditor(node) {
         }
 
         const segs = state.segments.length;
-        const tailSeconds = resolveTailMergeSeconds(avgDur, model, getWidget(node, "末段合并秒数")?.value);
+        const tailSeconds = resolveTailMergeSeconds(avgDur, getWidget(node, "末段合并秒数")?.value);
         const tailNote = tailSeconds > 0
             ? `· 末段 ≤${tailSeconds} 秒并入前一段`
             : "· 末段不合并";
@@ -886,7 +884,22 @@ app.registerExtension({
             if (Array.isArray(values) && values.length === 8 && typeof values[7] === "string") {
                 values.splice(7, 0, -1);
             }
+            // 目标模型下拉只有 标准 / LTX / MiniMax。文件里存着 超分 / upscale / vsr 时
+            // 换成「标准」并把末段合并设成 0：三者换算与「标准」相同，这个 0 保住不合并。
+            // 判断放在 configure 之前（下拉里没这个值时控件可能读回空），之后强制写控件。
+            const isLegacyModel = (v) => ["超分", "upscale", "vsr"].includes(String(v || "").trim().toLowerCase());
+            const legacyModel = Array.isArray(values) && values.length >= 7 && isLegacyModel(values[6]);
+            if (legacyModel) {
+                values[6] = "标准";
+                if (!(Number(values[7]) >= 0)) values[7] = 0;
+            }
             const result = originalOnConfigure?.apply(this, arguments);
+            if (legacyModel) {
+                const modelWidget = getWidget(this, "目标模型");
+                if (modelWidget) modelWidget.value = "标准";
+                const tailWidget = getWidget(this, "末段合并秒数");
+                if (tailWidget && !(Number(tailWidget.value) >= 0)) tailWidget.value = 0;
+            }
             refresh(this);
             return result;
         };
