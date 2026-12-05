@@ -10,7 +10,7 @@
 # 块正常计算，其后各块直接透传输入（不调用原块即等于跳过），最后在边界处叠加残差
 # 近似被跳过块的贡献。
 #
-# 自适应块选择：跳过哪些块不固定为尾部比例，而是按 FULL 步实测的各块更新幅度
+# 自适应块选择：跳过哪些块不固定为尾部比例，而是按 FULL 步统计的各块更新幅度
 # 决定——更新幅度小的块优先跳过，跳过的累计贡献不超过 cache_depth 预算。这样
 # 静态层多的模型可以跳更多，活跃层多的模型自动保守。在 denoise 中间窗口且
 # sigma 变化小、连续缓存步未超限时允许使用缓存，避免误差累积。
@@ -179,7 +179,7 @@ class _MiniMaxH3Cache:
         return max(0, min(block_count - 1, round(block_count * (1.0 - self.cache_depth))))
 
     def _adapt_boundary(self):
-        """按实测各块更新幅度选择缓存边界：从尾部累加，跳过的累计贡献不超过预算。"""
+        """按各块更新幅度选择缓存边界：从尾部累加，跳过的累计贡献不超过预算。"""
         block_count = self.block_count
         if self.block_deltas is None or self.measure_counts is None:
             self.boundary = self._warm_blocks(block_count)

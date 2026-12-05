@@ -71,7 +71,7 @@ def _validate_media_tags(prompt, ref_items, ignore_video=False):
     missing = []
     for kind, want in needed.items():
         if kind == "video" and ignore_video:
-            # 实验开关：参考视频不进文本编码时，提示词里的 <Video 1> 只是纯文本标记
+            # 开关开着时参考视频不进文本编码，提示词里的 <Video 1> 只是纯文本标记
             continue
         if want > counts[kind]:
             missing.append(f"{names[kind]}需要 {want} 个，实际只有 {counts[kind]} 个")
@@ -90,7 +90,7 @@ def _validate_media_tags(prompt, ref_items, ignore_video=False):
 _TEXT_CACHE = {}
 _TEXT_CACHE_MAX = 4          # 每条几十 MB，留最近 4 条够用
 
-# 实验开关（A/B 用，不进工作流）：参考视频的抽帧不进文本编码器的视觉 token，
+# 可选开关（不进工作流）：参考视频的抽帧不进文本编码器的视觉 token，
 # 只保留 minimax_refs 的 VAE latent 通道。开了以后文本条件每段恒定 → 缓存能命中。
 _NO_TEXT_VIDEO = os.environ.get("FXAI_H3_NO_TEXT_VIDEO", "") not in ("", "0")
 
@@ -391,7 +391,7 @@ class FxAiMiniMaxImageToVideoV2:
             # 文本编码器按 2fps 看视频，带时间戳
             sample_idx = list(range(0, frames.shape[0], FPS // 2))
             if _NO_TEXT_VIDEO:
-                print("[凤希AI] 实验开关：参考视频不进文本编码（只走 VAE latent 通道）")
+                print("[凤希AI] 参考视频不进文本编码（只走 VAE latent 通道）")
             else:
                 ref_items.append({
                     "type": "video",

@@ -78,7 +78,7 @@ class FxAiH3MultiGPU:
 
         # **决策前必须把整张卡腾干净**。节点执行时 UNETLoader 已经把模型加载过一次，
         # 卡 0 上残留几个 G；此时量空闲显存会把这部分当成「别人占的」，
-        # 自动模式就会误判装不下（实测 19.5G 模型报「每卡 12.98G > 可用 9.67G」）。
+        # 自动模式就会误判装不下（会把模型报成「每卡 12.98G > 可用 9.67G」）。
         # 切分本来就要先把权重落内存，顺序调过来正好一举两得。
         n_dev = torch.cuda.device_count()
         free_before = {i: torch.cuda.mem_get_info(i)[0] for i in range(n_dev)}

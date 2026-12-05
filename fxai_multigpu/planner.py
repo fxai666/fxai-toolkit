@@ -14,7 +14,7 @@
 
 为什么优先卸 once 而不是卸 block：block 权重每步都要完整过一遍 PCIe
 （H3 两卡每卡 8 GiB / 7 GB/s ≈ +1.3 s/步），而 adaln 每步只算一次、结果只有几百 KB，
-实测只慢 1.2%，还能用后台线程完全藏掉。
+只慢一点点，还能用后台线程完全藏掉。
 """
 from __future__ import annotations
 
@@ -196,8 +196,8 @@ def plan_placement(groups, world, free_per_card, activation_gib,
     """给定模型清单和每卡空闲显存，选出最优的一档。
 
     free_per_card: 每张卡当前空闲（GiB）。CUDA context 已经算在里面了，不用重复扣。
-    activation_gib: 单卡激活峰值（实测值）。纯张量并行下 H3 在 S=39000 实测
-        `max_memory_allocated` 4.74G，减去该层 bf16 权重 0.745G → **4.0**。
+    activation_gib: 单卡激活峰值。纯张量并行下按 H3 的分配峰值减去该层
+        bf16 权重，取 **4.0** GiB。
         含复制的残差流（400 MiB）、qkv 输出（800 MiB）、两次 all_reduce 的显存
         暂存（各 400 MiB）。
     context_gib: 加载期间还会涨的一点余量（cuBLAS workspace 之类）

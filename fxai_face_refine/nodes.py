@@ -378,10 +378,10 @@ def _frame_ranges(frames) -> str:
 def _build_clip_anchor(emb, images, all_boxes, max_samples=24):
     """Average embedding of the subject, taken from the CLIP ITSELF.
 
-    A stylised reference image sits in a different domain from rendered video frames -
-    measured cosine similarity between an illustration reference and a frame of the same
-    character was only 0.305, where same-domain photos of one person score 0.5-0.7. So an
-    absolute threshold against an external reference is unreliable.
+    A stylised reference image sits in a different domain from rendered video frames:
+    similarity between an illustration and a frame of the same character lands far below
+    that of two same-domain photos. So an absolute threshold against an external
+    reference is unreliable.
 
     Anchoring in-domain fixes that: sample frames where ONE face clearly dominates (no
     ambiguity about who the subject is), and average their embeddings.
@@ -708,9 +708,8 @@ def _affine_crop(img: torch.Tensor, box: tuple, cw: int, ch: int) -> torch.Tenso
     """Sub-pixel crop+resize in one bilinear sample. img [1,H,W,C] -> [1,ch,cw,C].
 
     Integer slicing quantises the box to whole pixels, and that rounding is by far the
-    largest remaining source of frame-to-frame jitter once the trajectory is smoothed
-    (measured jerk 0.58 vs 0.06 for the smoothed float trajectory). Sampling at float
-    coordinates removes it entirely.
+    largest remaining source of frame-to-frame jitter once the trajectory is smoothed.
+    Sampling at float coordinates removes it entirely.
     """
     import torch.nn.functional as F
 
@@ -1100,9 +1099,8 @@ class H3FaceTrackCrop:
                                "on a handful of frames instead of all of them. "
                                "The anchor is taken FROM THE CLIP by default (frames where one "
                                "face clearly dominates), because an external stylised reference "
-                               "sits in a different domain - measured similarity between an "
-                               "illustration and a render of the same character was only 0.305, "
-                               "where same-domain faces score 0.5-0.7.\n\n"
+                               "sits in a different domain - an illustration and a render of the "
+                               "same character score far below two same-domain faces.\n\n"
                                "This switch also gates identity_reference: with it OFF a connected "
                                "reference is not read at all, and the subject is chosen by select "
                                "instead. The report says so when that happens."}),
@@ -2240,10 +2238,10 @@ class H3FaceStitch:
         W, H = transform["src_size"]
         face_rects = transform.get("face_rect")
 
-        # ---- GPU, batched. The previous version was a per-frame Python loop on CPU
-        # tensors: measured at ~1 core of 24 busy with the GPU idle, ~8 minutes for 362
-        # frames. Every operation here (affine warp, blur, blend) is a tensor op, so it
-        # belongs on the GPU and can be batched over frames.
+        # ---- GPU, batched. A per-frame Python loop on CPU tensors keeps one core busy
+        # and the GPU idle, and takes minutes for a few hundred frames. Every operation
+        # here (affine warp, blur, blend) is a tensor op, so it belongs on the GPU and
+        # can be batched over frames.
         import comfy.model_management as mm
 
         try:

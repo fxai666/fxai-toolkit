@@ -188,7 +188,7 @@ def save_video(images, save_dir, audio, fps=24, custom_num=0):
                 #    **视频尾部帧砍掉**（AAC 帧粒度、素材音轨提前结束都会触发）。
                 # ② 再用 -t D 硬收 —— 音轨比画面长时也会被裁到 D。
                 # 不要写成裸 `-af apad -shortest`：apad 不带 whole_dur 是**无限长**，
-                # 配合 -c:v copy 时 -shortest 收不住，ffmpeg 会满核空转写不完（实测挂死）。
+                # 配合 -c:v copy 时 -shortest 收不住，ffmpeg 会满核空转写不完（会挂死）。
                 '-af', 'apad=whole_dur=%.6f' % (total_frames / float(fps)),
                 '-t', '%.6f' % (total_frames / float(fps)),
                 '-movflags', '+faststart',

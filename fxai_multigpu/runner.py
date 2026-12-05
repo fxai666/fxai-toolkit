@@ -27,7 +27,7 @@
   全宽 adaln 那 12.11G 一上去单卡直接 OOM；② 不能把 block0 的 adaln 共用给 50 个 block，
   权重全不同，共用等于 49 层 modulation 全错。按 block 下标缓存，`t_emb` 一换整批清。
 - **`token_refiner` 卸 CPU 后必须缓存输出**。它的输入只依赖文本条件、跨步不变；
-  实测 S_text=512 时 CPU 单次 4.0 s，20 步就是 80 s，缓存之后只花 4 s（一次）。
+  CPU 单次要几秒，20 步就是几十秒，缓存之后只算一次。
 """
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ class H3ParallelRunner:
         `AdalnProj`，50 份权重全不同），所以：
 
         1. **必须在建并行 block 之前搬走** —— 建 block 时会把 `pb.adaln_proj`
-           一起 `.to(dev)`，全宽 adaln 那 12.11G 一上去单卡直接撑爆（实测 OOM）。
+           一起 `.to(dev)`，全宽 adaln 那 12.11G 一上去单卡直接撑爆（OOM）。
         2. **不能共用一份** —— 每块权重都不一样，共用等于把 49 个 block 的
            modulation 全算错。
         """

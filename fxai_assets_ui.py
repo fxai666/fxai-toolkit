@@ -31,7 +31,7 @@ import folder_paths
 
 try:
     from server import PromptServer
-except Exception:  # 极少数情况下单独 import 进来做测试
+except Exception:  # 不走 ComfyUI 启动流程、单独 import 时没有 PromptServer
     PromptServer = None
 
 from . import fxai_assets_core as core

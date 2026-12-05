@@ -3,9 +3,9 @@
 # 商用需购买商业授权
 """跨卡交换层：pinned 主机内存中转，不用 NCCL / 不用 torch.distributed。
 
-本机实测：`can_device_access_peer` 双向 False，`Tensor.copy_()` 的"直连"实际也是
-走主机中转，实测 7.0 GB/s；显式 pinned 中转 7.1 GB/s —— 两者等价，所以干脆自己
-管缓冲，顺带拿到零依赖、Windows 原生可跑。
+本机 `can_device_access_peer` 双向 False：`Tensor.copy_()` 的"直连"实际也走
+主机中转，与显式 pinned 中转等价，所以干脆自己管缓冲，顺带拿到零依赖、
+Windows 原生可跑。
 
 线程模型：每个 rank 一个线程（不是进程），每线程独占一张卡。集合通信靠
 `threading.Barrier` 对齐，数据传输靠 `non_blocking` 拷贝 + 每个 rank 自己的
@@ -77,7 +77,7 @@ class HostExchange:
 
     def _streams(self):
         """按 rank 缓存双流。**不能放在 thread-local** —— 每次 run() 都是新线程，
-        新线程里的新建 stream 在 Windows WDDM 上带隐式同步，实测每 block 白花 40 ms。
+        新线程里的新建 stream 在 Windows WDDM 上带隐式同步，每 block 会白等一次同步。
         CUDA stream 归设备不归线程，所以按 rank 缓存是安全的。"""
         r = self._local.rank
         s = self._streams_by_rank.get(r)

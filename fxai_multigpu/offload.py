@@ -25,7 +25,7 @@ def _dequant_to(module, dtype):
 
     **不能靠 `module.to(dtype)`** —— `QuantizedTensor._handle_to` 只改
     `orig_dtype` 元数据、存储仍是 int8：`.to(bf16)` 之后跑的还是 int8 kernel
-    （实测慢 10 倍，110 ms/层 vs 10.7 ms/层），而 `element_size()` 又按逻辑
+    （慢一个数量级），而 `element_size()` 又按逻辑
     dtype 报，体积还多算一倍。必须走 `.dequantize()`。
     """
     n = [0]

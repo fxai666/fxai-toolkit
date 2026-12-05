@@ -90,7 +90,7 @@ def hyperswap_path():
 def swapper_path():
     """换脸权重：环境变量指定 > hyperswap_1a_256 > inswapper_128。
 
-    两个都在时用 256 那套（实测身份略高、锐度高 40%、单张还快一半），
+    两个都在时用 256 那套（身份更准、更锐、单张更快），
     只有一个在就用那个，都没有就返回 inswapper 的路径让上层报错。
     """
     env = os.environ.get("FXAI_SWAP_MODEL")

@@ -161,8 +161,6 @@ class FxAiFaceRestoreLiteV2:
                     "default": 96, "min": -1, "max": 4096, "step": 2,
                     "tooltip": "**换脸的分界线**：脸宽小于它才换，大于它只超分。默认 96。\n"
                                "必须 ≤ 处理脸宽上限，超了按处理上限算。\n"
-                               "判据：46px 换脸 +15.1% 优于纯超分 +12.7%；\n"
-                               "121px 换脸 −27.1%，纯超分 +31.6% 更好。\n"
                                "0 或 -1 = 不设上限，检测到脸就换。\n"
                                "接「放大倍数」时实际门槛 = 这一项 × 倍数。"}),
                 "换脸强度": ("FLOAT", {
@@ -177,9 +175,7 @@ class FxAiFaceRestoreLiteV2:
                     "default": 0.90, "min": 0.0, "max": 1.0, "step": 0.05,
                     "tooltip": "把超分救回来的高频（皮肤、发丝）叠回换脸结果，默认 0.9。\n"
                                "换脸输出分辨率有上限（256 模型 256 空间 / 128 模型 128 空间），"
-                               "不叠会偏糊。\n"
-                               "判据（60px 脸）：0.5 比纯超分低 7.5%、0.9 高 50%；\n"
-                               "80px：0.5 低 12.4%、0.9 高 33.8%。"}),
+                               "不叠会偏糊。"}),
                 "随机种子": ("INT", {"default": 42, "min": 0, "max": 2 ** 31 - 1}),
                 "批大小": ("INT", {
                     "default": 4, "min": 1, "max": 32, "step": 1,
@@ -286,7 +282,7 @@ class FxAiFaceRestoreLiteV2:
         try:
             import comfy.model_management as _mm
             _free, _total = torch.cuda.mem_get_info(device_id)
-            _need = 6800 * 1024 ** 2          # 本节点实测峰值约 6.2 GiB，留 0.6 GiB 余量
+            _need = 6800 * 1024 ** 2          # 峰值约 6.2 GiB，留 0.6 GiB 余量
             if _free < _need:
                 _freed = _mm.free_memory(_need - _free, torch.device(dev))
                 _mm.soft_empty_cache()

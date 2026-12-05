@@ -85,7 +85,7 @@ function canvasMatches(targetName) {
     if (!need.every((t) => have.has(t))) return false;
     // 启动页这种"单节点且唯一"的工作流，直接卡死节点数，杜绝旧草稿蒙混。
     // 不比对 widget 值/连线的深签名：loadGraphData 后 litegraph 会重排 id，
-    // 深比必然"永远不相等"，只会导致反复重画（实测每开一次多画 3 次）。
+    // 深比必然"永远不相等"，只会导致反复重画。
     const exact = EXACT_NODES[targetName];
     if (typeof exact === "number" && (app.graph?._nodes?.length || 0) !== exact) return false;
     return true;
@@ -100,7 +100,7 @@ async function readWorkflowFile(wf, name) {
 }
 
 // 🔴 启动页自适应视图：前端加载后自己的视图恢复会把两个节点挤到左上角并裁切
-//    （实测 offset=[416,110] scale=0.9，节点包围盒中心却是 0）。这里按画布实际尺寸
+//    （视图恢复后 offset 非零，节点包围盒中心却是 0）。这里按画布实际尺寸
 //    重新算居中 + 缩放，保证两整块牌子第一次打开就完整可读。
 function fitStartPage() {
     try {

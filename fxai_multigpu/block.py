@@ -11,7 +11,7 @@ SP 的收益是「残差流按 token 切开，每卡只存 1/world」。但那�
 为了这 200 MiB 要付的代价是：
 
 - 每个 block 多两次集合通信（all_gather 拿全序列 + all_to_all 换回头组），
-  实测 61 + 83 = 144 ms/block，占单层总耗时 12%；
+  这两次通信本身就很可观，占单层耗时不低；
 - `out_proj` 没法切（all_to_all 之后每卡已经有全部头，再切只多一次归约），
   50 层 × 36.8 MiB = **1.80 GiB 每卡都要复制一份**；
 - `mod_segments` 要按 rank 的 token 范围重裁，`sizes/offs` 要一路传，容易错。
@@ -59,13 +59,10 @@ __all__ = [
 ]
 
 # attention 归约的分块数。**默认 1（关闭）** —— 分块唯一的价值是吃 PCIe 全双工
-# （第 i 块下发与第 i-1 块回传并发），而本机实测**没有**全双工：
-#   probe_duplex.py  200 MiB/方向，cuda:0 单向 28.6 GB/s、双向合计仍 26 GB/s；
-#                    cuda:1 单向 7.15 GB/s、双向合计仍 7.15 GB/s —— 双向不叠加。
-# 没有全双工时每块只多付一次 barrier（实测 2.3 ms），所以：
-#   test_attn_chunks.py  S=39000   chunks 1 → 1163 ms/层，8 → 1200 ms/层（-3.1%）
-# 换到真有全双工的机器上，把它调成 8 才有意义（exchange.py 的分块路径是通的，
-# test_exchange_chunked.py 已验逐位一致）。
+# （第 i 块下发与第 i-1 块回传并发），而本机 PCIe **没有**全双工：
+#   上下行共用同一条链路，双向不叠加。
+# 没有全双工时每块只多付一次 barrier，分块反而更慢，所以默认关闭。
+# 换到真有全双工的机器上，把它调成 8 才有意义（exchange.py 的分块路径是通的）。
 ATTN_REDUCE_CHUNKS = 1
 
 

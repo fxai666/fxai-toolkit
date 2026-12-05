@@ -213,7 +213,7 @@ def merge_videos(source_dir, output_name, max_count=0, audio=None):
             # 画面长度为准：temp_concat 是 copy 过来的定长，先探出它的时长 D，
             # 音轨补静音到 D 再硬收到 D。
             # 不要写成裸 `-af apad -shortest`：apad 不带 whole_dur 是无限长，
-            # 配合 -c:v copy 时 -shortest 收不住，ffmpeg 会满核空转写不完（实测挂死）。
+            # 配合 -c:v copy 时 -shortest 收不住，ffmpeg 会满核空转写不完（会挂死）。
             dur = probe_duration(temp_concat)
             tail = (['-af', 'apad=whole_dur=%.6f' % dur, '-t', '%.6f' % dur]
                     if dur > 0 else [])

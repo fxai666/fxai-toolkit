@@ -153,7 +153,7 @@ def release_resources(unload_models=True, empty_cuda=True, deep=False):
     真正治「跑久了内存一路涨」的只有三步，顺序不能换：
         踢执行缓存  →  gc 回收  →  malloc_trim 还堆
     只踢不回收，对象还在堆里、RSS 照涨；只回收不还堆，glibc 攥着不放，内核照样按
-    RSS 记账。实测踢掉 32.5G、还堆 26.2G，常驻 35.1G → 8.9G。
+    RSS 记账。三步都做完常驻才会降下来；少做一步，内存还挂在进程上。
 
     其余两步是显存管理，跟内存那条链无关：卸模型（放权重）、清显存池。
 
@@ -199,8 +199,8 @@ def release_after_save(index=-1):
         if not free_active and self.used_generation[key] == self.generation: continue
     同一轮 prompt 用过的缓存永不淘汰。分段循环 10 段全在一个 prompt 里
     （"Prompt executed in" 只在最后出现一次），于是缓存一路攒到撞穿容器内存上限，
-    被内核 OOM 整容器杀掉（连崩三次，三次都停在第 8 段、无 traceback）。
-    实测每段清一次只多 4.2 秒，第 5 段能把常驻 35.1G 砸回 8.9G，第 10 段 33.4G→7.3G。
+    被内核 OOM 整容器杀掉（都停在第 8 段附近、无 traceback）。
+    每段清一次的开销很小，常驻内存不会随段数累积。
 
     缓存对这种循环没有任何收益：每段帧区间不同，上游必然重算，命中率 0，留着只占内存。
 

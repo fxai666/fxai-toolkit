@@ -49,7 +49,7 @@ class FxAiVideoSaveV1:
 
         # 必须 clone！切片是 view，跟整段 120 帧共享同一块 storage：
         # 过渡帧要往下游传、要进缓存、要活到下一段，整段 5G 就一个字节都放不掉。
-        # 实测不 clone 时内存里是「6 段 6 块 5.05 GiB」，一段不少。
+        # 不 clone 时每段都会拖住整段 storage，内存随段数累积。
         过渡帧 = 图片序列[-1:].clone()
 
         video_path = save_video(
