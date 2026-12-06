@@ -1290,6 +1290,14 @@ async def video_upload(request):
         if not videos:
             return web.json_response({"error": "未上传有效视频"}, status=400)
 
+        # 视频库根目录不收散文件：一个子目录 = 一组素材，根上堆文件会把这一层压没。
+        # 必须先进某个子目录再传（选片弹窗那边是同一个规则）。
+        if not str(subdir or "").strip():
+            return web.json_response({
+                "error": "视频库根目录不允许直接上传，请先选择或新建一个子目录",
+                "need_subdir": True,
+            }, status=400)
+
         target_dir = _video_get_dir(subdir)
         results = []
         for video in videos:

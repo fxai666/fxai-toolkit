@@ -210,6 +210,11 @@ function addUI(node) {
     container.appendChild(listDiv);
 
     uploadBtn.onclick = function () {
+        // 视频库根目录不收散文件，先在这里拦一道，别让用户选完文件才看到报错
+        if (!String(subdirWidget.value || "").trim()) {
+            alert("请先选择或新建一个子目录，再上传视频。\n视频库根目录不允许直接放视频文件。");
+            return;
+        }
         var input = document.createElement("input");
         input.type = "file";
         input.multiple = true;
