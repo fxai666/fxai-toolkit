@@ -172,6 +172,30 @@ def _under_roots(path):
     return any(_inside(path, root) for root in _root_paths())
 
 
+def _video_lib_dir():
+    base = _base_dir()
+    return os.path.join(base, "fxai", "video") if base else ""
+
+
+def _upload_block_reason(target):
+    """上传落点检查：视频库根目录**不收散文件**。
+
+    视频库是「一个子目录 = 一组素材」的结构，根目录一堆散视频会把子目录这一层
+    直接压没，选片时只能在一堆散文件里翻。要传就先进某个子目录。
+    input / output 不受这条限制——它们本来就是散文件目录。
+    """
+    lib = _video_lib_dir()
+    if not lib:
+        return "找不到视频库目录"
+    try:
+        if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(lib)):
+            return ("视频库根目录不放散文件，请先进入一个子目录再上传"
+                    "（没有子目录就点「➕ 新建目录」）")
+    except Exception:
+        pass
+    return ""
+
+
 def _parent_within_roots(target):
     """上一级目录，但**不许爬出** 视频库 / input / output 这三块。
 
@@ -318,6 +342,7 @@ async def video_browse(request):
                 {"error": "目录不存在：%s" % target, "roots": _roots()}, status=404)
         target, fallback = alt, True
 
+    block = _upload_block_reason(target)
     return web.json_response({
         "dir": target,
         "parent": _parent_within_roots(target),
@@ -326,6 +351,10 @@ async def video_browse(request):
         "videos": _list_videos(target),
         "fallback": fallback,
         "requested": requested,
+        # 上传按钮能不能点、为什么不能点，都由后端这一处判据说了算，
+        # 前端不自己猜「这是不是视频库根目录」
+        "can_upload": not block,
+        "upload_block": block,
     })
 
 
@@ -396,6 +425,10 @@ async def video_upload(request):
         return web.json_response(
             {"error": "只能传到 视频库 / input / output 里面，当前目录不在范围内"}, status=403)
 
+    block = _upload_block_reason(target)
+    if block:
+        return web.json_response({"error": block, "need_subdir": True}, status=400)
+
     saved = None
     try:
         reader = await request.multipart()
@@ -450,6 +483,36 @@ async def video_upload(request):
 
 
 # ----------------------------------------------------------------------------
+# 新建目录
+# ----------------------------------------------------------------------------
+async def video_mkdir(request):
+    """在 视频库 / input / output 之内新建一个子目录。
+
+    视频库根目录不允许直接上传，所以必须给出「建目录」这条路，
+    否则库是空的时候用户上传无门，等于死路。
+    """
+    target = _resolve_dir(request.query.get("dir", ""))
+    if target is None or not os.path.isdir(target):
+        return web.json_response({"error": "目录不存在"}, status=404)
+    if not _under_roots(target):
+        return web.json_response(
+            {"error": "只能在 视频库 / input / output 里面建目录"}, status=403)
+
+    name = _safe_name(str(request.query.get("name", "") or ""))
+    if not name:
+        return web.json_response({"error": "目录名不能为空"}, status=400)
+    full = os.path.join(target, name)
+    if os.path.exists(full):
+        return web.json_response(
+            {"error": "已经有一个叫「%s」的目录或文件了" % name}, status=409)
+    try:
+        os.makedirs(full)
+    except Exception as exc:
+        return web.json_response({"error": "建目录失败：%s" % exc}, status=500)
+    return web.json_response({"name": name, "path": full, "dir": target})
+
+
+# ----------------------------------------------------------------------------
 # 注册
 # ----------------------------------------------------------------------------
 def register():
@@ -460,6 +523,7 @@ def register():
     routes.get("/fxai/video/thumb")(video_thumb)
     routes.get("/fxai/video/file")(video_file)
     routes.post("/fxai/video/picker/upload")(video_upload)
+    routes.post("/fxai/video/picker/mkdir")(video_mkdir)
     return True
 
 

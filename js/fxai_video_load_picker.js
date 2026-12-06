@@ -133,6 +133,13 @@ import { api } from "../../scripts/api.js";
             .fxai-vp-chip.on { background: #4a8fff; color: #fff; }
             .fxai-vp-chip:disabled { opacity: .35; cursor: not-allowed; }
             .fxai-vp-chip:disabled:hover { background: #333; }
+            /* 上传按钮是 <label>（原生关联隐藏 input），得自己补齐按钮的盒子感 */
+            .fxai-vp-upload {
+                display: inline-block; line-height: 1.55;
+                user-select: none; -webkit-user-select: none;
+            }
+            .fxai-vp-upload.off { opacity: .35; cursor: not-allowed; }
+            .fxai-vp-upload.off:hover { background: #333; }
             .fxai-vp-spacer { flex: 1 1 auto; }
             .fxai-vp-notice {
                 display: none; font-size: 12px; line-height: 1.55; color: #ffd479;
@@ -242,13 +249,18 @@ import { api } from "../../scripts/api.js";
             notice.className = "fxai-vp-notice";
             modal.appendChild(notice);
 
-            // 上传用的隐藏 file input（放在弹窗里，跟着弹窗一起销毁）
+            // 上传用的隐藏 file input。
+            // 挂在 body 上、由「📤 上传视频」用 <label for> 原生关联激活 ——
+            // 不走 fileInput.click()：display:none 的 input 靠 JS 触发，
+            // 在部分 Chromium 内核（国产套壳浏览器）里会静默失败，点了没任何反应。
+            // 原生 label 激活是浏览器内建行为，不挑内核。
             const fileInput = document.createElement("input");
             fileInput.type = "file";
             fileInput.multiple = true;
             fileInput.accept = "video/*,.mp4,.mov,.mkv,.avi,.webm,.flv,.wmv,.mpeg,.mpg";
             fileInput.style.display = "none";
-            modal.appendChild(fileInput);
+            fileInput.id = "fxai-vp-file-" + Math.random().toString(36).slice(2, 9);
+            document.body.appendChild(fileInput);
 
             const rootBar = document.createElement("div");
             rootBar.className = "fxai-vp-bar";
@@ -302,6 +314,8 @@ import { api } from "../../scripts/api.js";
 
             function close(result) {
                 if (mask.parentNode) mask.parentNode.removeChild(mask);
+                // file input 挂在 body 上，不随 mask 一起销毁，得自己收
+                if (fileInput.parentNode) fileInput.parentNode.removeChild(fileInput);
                 resolve(result);
             }
 
@@ -390,12 +404,50 @@ import { api } from "../../scripts/api.js";
                 rootBar.appendChild(searchInput);
                 rootBar.appendChild(searchInfo);
 
-                const btnUpload = document.createElement("button");
-                btnUpload.className = "fxai-vp-chip";
+                // 上传落点能不能用，判据在后端（视频库根目录不收散文件，
+                // input/output 不受限）。前端只照着 can_upload 亮/灰。
+                const canUpload = !!data.dir && data.can_upload !== false;
+
+                // ➕ 新建目录：视频库根目录不能直接传，必须给出建目录这条路，
+                // 否则库是空的时候上传无门
+                const btnMkdir = document.createElement("button");
+                btnMkdir.className = "fxai-vp-chip";
+                btnMkdir.textContent = "➕ 新建目录";
+                btnMkdir.disabled = !data.dir;
+                btnMkdir.title = "在当前目录下新建一个子目录，建完直接进去";
+                btnMkdir.onclick = function () {
+                    const nm = (window.prompt("新建子目录，名字：", "") || "").trim();
+                    if (!nm) return;
+                    fetch(apiUrl("/fxai/video/picker/mkdir?dir=" + encodeURIComponent(curDir) +
+                                 "&name=" + encodeURIComponent(nm)), { method: "POST" })
+                        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+                        .then(function (res) {
+                            if (!res.ok || !res.d || res.d.error) {
+                                showNotice((res.d && res.d.error) || "建目录失败");
+                                return;
+                            }
+                            browseCache.delete(curDir);      // 新目录要立刻出现在列表里
+                            load(res.d.path, true);
+                        })
+                        .catch(function () { showNotice("建目录请求失败"); });
+                };
+                rootBar.appendChild(btnMkdir);
+
+                // 上传：<label for> 关联隐藏 input，点它等于点 input 本身，
+                // 走浏览器原生激活，不靠 JS 调 click()
+                const btnUpload = document.createElement("label");
+                btnUpload.className = "fxai-vp-chip fxai-vp-upload" + (canUpload ? "" : " off");
+                btnUpload.htmlFor = canUpload ? fileInput.id : "";
                 btnUpload.textContent = "📤 上传视频";
-                btnUpload.disabled = !data.dir;
-                btnUpload.title = "把视频传到当前这个目录：\n" + (data.dir || "（先选一个目录）");
-                btnUpload.onclick = function () { fileInput.click(); };
+                btnUpload.title = canUpload
+                    ? ("把视频传到当前这个目录：\n" + data.dir)
+                    : (data.upload_block || "先选一个目录，再上传");
+                btnUpload.onclick = function (e) {
+                    if (canUpload) return;
+                    // 拦住原生关联激活，把「为什么不能传」说出来
+                    e.preventDefault();
+                    showNotice(data.upload_block || "先在上面选一个目录，再上传");
+                };
                 rootBar.appendChild(btnUpload);
 
                 const btnRefresh = document.createElement("button");
@@ -617,7 +669,9 @@ import { api } from "../../scripts/api.js";
             }
 
             fileInput.onchange = function () {
-                const list = fileInput.files;
+                // 先拷成数组再清空 value：直接拿 FileList 引用去清空，
+                // 有的内核会把里面的文件一起清掉，上传就成了 0 个
+                const list = Array.prototype.slice.call(fileInput.files || []);
                 fileInput.value = "";      // 清空，允许连着传同一个文件
                 uploadFiles(list);
             };
