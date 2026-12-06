@@ -225,6 +225,7 @@ import { api } from "../../scripts/api.js";
         return new Promise(function (resolve) {
 
             let curDir = startDir || "";
+            let curCanUpload = true;    // 当前目录能不能上传（视频库根目录不能），供空目录文案用
             let picked = null;          // 当前选中的 {dir,index,name}
             let curData = null;
 
@@ -368,6 +369,21 @@ import { api } from "../../scripts/api.js";
                 return best;
             }
 
+            // 是不是「视频库根目录」本身（不含它的子目录）。
+            // 视频库是「一个子目录 = 一组素材」，根目录不收散文件——所以这里必须
+            // **前端自己判**：只信后端返回的 can_upload 的话，后端没重启/走旧接口时
+            // 前端就放行了，规则等于漏了。
+            function isVideoLibRoot(roots, dir) {
+                const norm = function (s) {
+                    return String(s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+                };
+                const d = norm(dir);
+                if (!d) return false;
+                return (roots || []).some(function (r) {
+                    return String(r.label || "") === "视频库" && norm(r.path) === d;
+                });
+            }
+
             // ---- 顶部：上一级 + 快捷入口 + 上传 + 刷新 ----
             function renderRoots(data) {
                 rootBar.innerHTML = "";
@@ -404,9 +420,14 @@ import { api } from "../../scripts/api.js";
                 rootBar.appendChild(searchInput);
                 rootBar.appendChild(searchInfo);
 
-                // 上传落点能不能用，判据在后端（视频库根目录不收散文件，
-                // input/output 不受限）。前端只照着 can_upload 亮/灰。
-                const canUpload = !!data.dir && data.can_upload !== false;
+                // 上传落点能不能用：前端自己判 + 后端 can_upload 双保险
+                // （判据见 isVideoLibRoot：视频库根目录不收散文件，input/output 不受限）
+                const libRoot = isVideoLibRoot(data.roots, data.dir);
+                const canUpload = !!data.dir && !libRoot && data.can_upload !== false;
+                curCanUpload = canUpload;
+                const blockMsg = data.upload_block || (libRoot
+                    ? "视频库根目录不放散文件，请先进入一个子目录再上传（没有子目录就点「➕ 新建目录」）"
+                    : "先在上面选一个目录，再上传");
 
                 // ➕ 新建目录：视频库根目录不能直接传，必须给出建目录这条路，
                 // 否则库是空的时候上传无门
@@ -441,12 +462,12 @@ import { api } from "../../scripts/api.js";
                 btnUpload.textContent = "📤 上传视频";
                 btnUpload.title = canUpload
                     ? ("把视频传到当前这个目录：\n" + data.dir)
-                    : (data.upload_block || "先选一个目录，再上传");
+                    : blockMsg;
                 btnUpload.onclick = function (e) {
                     if (canUpload) return;
                     // 拦住原生关联激活，把「为什么不能传」说出来
                     e.preventDefault();
-                    showNotice(data.upload_block || "先在上面选一个目录，再上传");
+                    showNotice(blockMsg);
                 };
                 rootBar.appendChild(btnUpload);
 
@@ -507,9 +528,12 @@ import { api } from "../../scripts/api.js";
                 if (!videos.length) {
                     const empty = document.createElement("div");
                     empty.className = "fxai-vp-empty";
+                    // 视频库根目录本来就不能传，别再叫用户去点那个灰掉的按钮
+                    const tip = curCanUpload
+                        ? "点右上角「📤 上传视频」直接传进来，或者点上面的目录进下一层"
+                        : "视频库根目录不放散文件，先点「➕ 新建目录」建一个子目录再传";
                     empty.innerHTML = "这个目录下没有视频文件<br>" +
-                        "<span style='font-size:12px'>点右上角「📤 上传视频」直接传进来，" +
-                        "或者点上面的目录进下一层</span>";
+                        "<span style='font-size:12px'>" + tip + "</span>";
                     grid.appendChild(empty);
                     return;
                 }
@@ -613,7 +637,9 @@ import { api } from "../../scripts/api.js";
                     renderGrid(data);
                     footLeft.textContent = (data.videos || []).length
                         ? "共 " + data.videos.length + " 个视频 · 点一下选中，双击直接用完整路径"
-                        : "这个目录是空的，点右上角「📤 上传视频」传一个进来";
+                        : (curCanUpload
+                            ? "这个目录是空的，点右上角「📤 上传视频」传一个进来"
+                            : "视频库根目录不放散文件，先建一个子目录再传");
                 });
             }
 
