@@ -321,7 +321,8 @@ function addUI(node) {
                     img.style.height = "100%";
                     img.style.objectFit = "cover";
                     img.style.display = "block";
-                    img.onclick = () => window.open(img.src, "_blank");
+                    // 点开放大走原图：去掉缩略图参数，保留 mtime 防缓存
+                    img.onclick = () => window.open(img.src.replace("&thumb=1", ""), "_blank");
 
                     var nameSpan = document.createElement("div");
                     nameSpan.textContent = file;

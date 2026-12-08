@@ -1260,8 +1260,13 @@ def _video_list_videos(target_dir):
         m = pattern.match(f)
         if m:
             files.append(f)
-    # 必须显式排序：Linux(os.listdir 为哈希序) 下不排会乱序
-    files.sort(key=_natural_key)
+    # merged 是「合并成片」落点：按生成时间（mtime）降序，最新成片排最前；
+    # 与素材库 api_list 的 merged 口径一致。其他目录保留手动拖拽顺序（文件名序号前缀）。
+    if os.path.basename(os.path.normpath(target_dir)) == "merged":
+        files.sort(key=lambda f: os.path.getmtime(os.path.join(target_dir, f)), reverse=True)
+    else:
+        # 必须显式排序：Linux(os.listdir 为哈希序) 下不排会乱序
+        files.sort(key=_natural_key)
     return files
 
 async def video_loop_preview(request):

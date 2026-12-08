@@ -96,10 +96,10 @@ app.registerExtension({
             this.wrap.appendChild(btnWrap);
             this.addDOMWidget("lora_wrap", "container", this.wrap);
             // 固定节点宽度
-            this.size[0] = 920;
+            this.size[0] = 770;
             this.setSize(this.computeSize());
             this.onResize = function (size) {
-                if (size[0] < 920) this.size[0] = 920;
+                if (size[0] < 770) this.size[0] = 770;
             };
             return r;
         };
