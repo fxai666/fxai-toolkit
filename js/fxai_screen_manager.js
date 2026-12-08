@@ -428,7 +428,7 @@ function addLine(node, defaultValue, defaultDuration, defaultImgStr, defaultRela
             img.style.border = "1px solid var(--comfy-menu-border-color)";
             img.onerror = function () { img.style.opacity = "0.3"; };
             if (sub && fname) {
-                img.src = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname));
+                img.src = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname) + "&thumb=1");
             }
 
             var numTag = document.createElement("div");

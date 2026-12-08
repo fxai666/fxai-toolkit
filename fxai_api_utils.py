@@ -12,6 +12,12 @@ import aiohttp
 from aiohttp import web
 from server import PromptServer
 from datetime import datetime, timedelta
+
+# 缩略图统一走素材库核心：同一个缓存目录（fxweb/thumbs）、同一套缓存键。
+try:
+    import fxai_assets_core as _assets_core
+except Exception:   # 单独 import 本模块时也不让图片接口挂掉
+    _assets_core = None
 try:
     from fxai_sort_utils import natural_key as _natural_key   # 全包统一的自然排序键
 except ImportError:   # 兜底：__init__ 还没把本目录注入 sys.path 时自愈，避免整个包加载失败
@@ -709,6 +715,54 @@ def _image_v1_list_images(target_dir):
     files.sort(key=lambda x: (_natural_key(x[0]), _natural_key(x[1])))
     return [f for _, f in files]
 
+
+def _image_v1_list_mtimes(target_dir, files):
+    """文件名 → 最后修改时间戳（秒）。
+
+    图片常被同名覆盖；前端拿这个时间戳拼到缩略图 URL 上，
+    浏览器缓存和服务端缓存键（hash 里含 mtime）会一起失效，自动取到最新缩略图。
+    """
+    out = {}
+    for name in files:
+        try:
+            out[name] = int(os.path.getmtime(os.path.join(target_dir, name)))
+        except OSError:
+            pass
+    return out
+
+
+def _image_list_payload(target_dir, files):
+    return {"files": files, "total": len(files), "mtimes": _image_v1_list_mtimes(target_dir, files)}
+
+
+# ------------------------------------------------------------------ 图片缩略图（统一入口）
+def _image_thumb_wanted(request):
+    """前端网格/选择器显式带 thumb=1；点开放大不带参数，仍取原图。"""
+    return request.query.get("thumb", "").strip().lower() in ("1", "true", "yes")
+
+
+async def _image_thumb_response(safe_file):
+    """命中缓存直接返回，未命中在线程池里生成，失败返回 None 由调用方回退原图。"""
+    if not _assets_core:
+        return None
+    try:
+        thumb = await asyncio.to_thread(_assets_core.thumb_for_file, safe_file)
+        if thumb and os.path.isfile(thumb):
+            return web.FileResponse(thumb, headers={
+                "Content-Type": "image/webp",
+                "Cache-Control": "public, max-age=86400",
+            })
+    except Exception as exc:
+        print(f"[凤希AI] 缩略图生成失败，回退原图：{exc}")
+    return None
+
+
+def _warm_image_thumb(abs_path):
+    """图片落盘后异步预热，下次列表打开就是热的。"""
+    if _assets_core and abs_path:
+        _assets_core.warm_thumb(abs_path)
+
+
 async def image_v1_preview(request):
     subdir = request.query.get("subdir", "")
     filename = request.query.get("filename", "")
@@ -719,6 +773,11 @@ async def image_v1_preview(request):
     safe_file = _safe_path_join(target_dir, filename)
     if not safe_file or not os.path.exists(safe_file):
         return web.json_response({"error": "文件未找到"}, status=404)
+
+    if _image_thumb_wanted(request):
+        thumb_resp = await _image_thumb_response(safe_file)
+        if thumb_resp is not None:
+            return thumb_resp
 
     return web.FileResponse(safe_file, headers={
         "Content-Type": mimetypes.guess_type(safe_file)[0] or "image/png",
@@ -735,7 +794,7 @@ async def image_v1_list(request):
     subdir = request.query.get("subdir", "")
     target_dir = _image_v1_get_dir(subdir)
     files = _image_v1_list_images(target_dir)
-    return web.json_response({"files": files, "total": len(files)})
+    return web.json_response(_image_list_payload(target_dir, files))
 
 async def image_v1_apply(request):
     try:
@@ -808,6 +867,7 @@ async def image_v1_upload(request):
 
             with open(save_path, "wb") as f:
                 f.write(image.file.read())
+            _warm_image_thumb(save_path)
 
             results.append(new_filename)
 
@@ -859,6 +919,11 @@ async def image_v2_preview(request):
     if not safe_file or not os.path.exists(safe_file):
         return web.json_response({"error": "文件未找到"}, status=404)
 
+    if _image_thumb_wanted(request):
+        thumb_resp = await _image_thumb_response(safe_file)
+        if thumb_resp is not None:
+            return thumb_resp
+
     return web.FileResponse(safe_file, headers={
         "Content-Type": mimetypes.guess_type(safe_file)[0] or "image/png",
         "Cache-Control": "no-store, no-cache, must-revalidate"
@@ -868,7 +933,7 @@ async def image_v2_list(request):
     subdir = request.query.get("subdir", "")
     target_dir = _image_v1_get_dir(subdir)
     files = _image_v1_list_images(target_dir)
-    return web.json_response({"files": files, "total": len(files)})
+    return web.json_response(_image_list_payload(target_dir, files))
 
 async def image_v2_apply(request):
     try:
@@ -950,6 +1015,7 @@ async def image_v2_upload(request):
 
             with open(save_path, "wb") as f:
                 f.write(image.file.read())
+            _warm_image_thumb(save_path)
 
             results.append(new_filename)
 

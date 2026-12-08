@@ -6,7 +6,11 @@ function fetchFileList(subdir) {
         const url = api.apiURL("/fxai/image/v2/list?subdir=" + encodeURIComponent(subdir));
         fetch(url)
             .then(resp => resp.ok ? resp.json() : { files: [] })
-            .then(data => resolve(data.files || []))
+            .then(data => {
+                const arr = data.files || [];
+                arr.mtimes = data.mtimes || {};   // 文件名 → 真实修改时间
+                resolve(arr);
+            })
             .catch(() => resolve([]));
     });
 }
@@ -135,7 +139,7 @@ window.FxAiImageAssetsSelector = function(selectStr) {
                 `;
 
                 const img = document.createElement("img");
-                img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(currentSubdir)}&filename=${encodeURIComponent(filename)}`);
+                img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(currentSubdir)}&filename=${encodeURIComponent(filename)}&t=${(currentFileList.mtimes && currentFileList.mtimes[filename]) || Date.now()}&thumb=1`);
                 img.style.cssText = "width:100%;height:100%;object-fit:cover;";
 
                 // 索引序号 → 放在左上角
@@ -199,7 +203,7 @@ window.FxAiImageAssetsSelector = function(selectStr) {
                     `;
 
                     const img = document.createElement("img");
-                    img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(currentSubdir)}&filename=${encodeURIComponent(filename)}`);
+                    img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(currentSubdir)}&filename=${encodeURIComponent(filename)}&t=${(currentFileList.mtimes && currentFileList.mtimes[filename]) || Date.now()}&thumb=1`);
                     img.style.cssText = "width:100%; height:100%; object-fit:cover;";
 
                     const tag = document.createElement("div");

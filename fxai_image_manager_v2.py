@@ -10,6 +10,12 @@ import mimetypes
 import fxai_task_store
 from fxai_sort_utils import natural_key as _natural_key
 
+# 图片落盘时顺手预热缩略图到 fxweb/thumbs（异步，不拖慢工作流）
+try:
+    import fxai_assets_core as _asset_core
+except Exception:
+    _asset_core = None
+
 # 安全路径校验：防止目录穿越
 def safe_path_join(base_dir, path):
     base_dir = os.path.abspath(base_dir)
@@ -223,6 +229,8 @@ class FxAiImageManagerV2:
                 filename = f"{start_num + i:03d}.png"
                 save_path = os.path.join(save_dir, filename)
                 img.save(save_path, format="PNG")
+                if _asset_core:
+                    _asset_core.warm_thumb(save_path)
                 saved.append(filename)
                 print(f"[凤希AI] 图片已保存：{save_path}")
 

@@ -67,7 +67,7 @@ function addUI(node) {
             return;
         }
         const img = document.createElement("img");
-        img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(sub)}&filename=${encodeURIComponent(fname)}&t=${Date.now()}`);
+        img.src = api.apiURL(`/fxai/image/v2/preview?subdir=${encodeURIComponent(sub)}&filename=${encodeURIComponent(fname)}&t=${Date.now()}&thumb=1`);
         img.style.cssText = "width:150px; height:150px; object-fit:cover; border-radius:6px; border:1px solid #444;";
         preview.appendChild(img);
         preview.style.display = "block";

@@ -12,7 +12,9 @@ async function fetchFileList(subdir) {
     const resp = await fetch(api.apiURL(`/fxai/image/list?subdir=${encodeURIComponent(subdir)}`));
     if (!resp.ok) return [];
     const data = await resp.json();
-    return data.files;
+    const arr = data.files || [];
+    arr.mtimes = data.mtimes || {};   // 文件名 → 真实修改时间
+    return arr;
 }
 
 async function getNextNumber(subdir) {
@@ -185,7 +187,7 @@ function addUI(node) {
                 item.style.overflow = "hidden";
 
                 const img = document.createElement("img");
-                img.src = api.apiURL(`/fxai/image/preview?subdir=${encodeURIComponent(subdirWidget.value)}&filename=${encodeURIComponent(file)}`);
+                img.src = api.apiURL(`/fxai/image/preview?subdir=${encodeURIComponent(subdirWidget.value)}&filename=${encodeURIComponent(file)}&t=${(files.mtimes && files.mtimes[file]) || Date.now()}&thumb=1`);
                 img.style.width = "100%";
                 img.style.height = "100%";
                 img.style.objectFit = "cover";

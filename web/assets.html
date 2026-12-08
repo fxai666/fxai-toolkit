@@ -928,7 +928,7 @@
     return u;
   }
   function thumbUrl(p, mt) {
-    var u = SRV.abs("/fxweb/api/thumb?path=" + enc(p) + "&w=520" + ver(mt));
+    var u = SRV.abs("/fxweb/api/thumb?path=" + enc(p) + "" + ver(mt));
     if (state.token) u += "&token=" + enc(state.token);
     return u;
   }

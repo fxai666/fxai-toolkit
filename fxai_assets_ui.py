@@ -40,7 +40,7 @@ PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "assets.h
 ROOT = os.path.join(folder_paths.base_path, "fxai")   # 素材目录（数据都在这里）
 DATA = os.path.join(folder_paths.base_path, "fxweb")  # 页面缓存：缩略图 + 回收站
 
-MAX_THUMB_BYTES = 40 * 1024 * 1024   # 超过 40MB 的图不做缩略图，直接给原图
+MAX_THUMB_BYTES = core.MAX_THUMB_BYTES  # 超过 40MB 的图不做缩略图，直接给原图
 MAX_TEXT_BYTES = 512 * 1024
 
 
@@ -159,13 +159,9 @@ async def api_thumb(request):
         target = core.resolve(rel)
         if not os.path.isfile(target):
             return _err("文件不存在", 404)
-        try:
-            width = int(_q(request, "w", "480"))
-        except ValueError:
-            width = 480
         if os.path.getsize(target) > MAX_THUMB_BYTES:
             return web.FileResponse(target, headers={"Cache-Control": "public, max-age=3600"})
-        thumb = core.make_thumb(rel, target, width)
+        thumb = core.make_thumb(rel, target)
         if thumb and os.path.isfile(thumb):
             return web.FileResponse(thumb, headers={
                 "Content-Type": "image/webp",

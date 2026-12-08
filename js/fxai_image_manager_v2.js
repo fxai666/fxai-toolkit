@@ -16,7 +16,9 @@ function fetchFileList(subdir) {
             return resp.json();
         })
         .then(function(data) {
-            resolve(data.files);
+            var arr = data.files || [];
+            arr.mtimes = data.mtimes || {};   // 文件名 → 真实修改时间，用于缩略图缓存失效
+            resolve(arr);
         })
         .catch(function() {
             resolve([]);
@@ -233,7 +235,7 @@ function addUI(node) {
                     item.style.overflow = "hidden";
 
                     var img = document.createElement("img");
-                    var imgUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(subdirWidget.value) + "&filename=" + encodeURIComponent(file) + "&t=" + Date.now());
+                    var imgUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(subdirWidget.value) + "&filename=" + encodeURIComponent(file) + "&t=" + ((files.mtimes && files.mtimes[file]) || Date.now()) + "&thumb=1");
                     img.src = imgUrl;
                     img.style.width = "100%";
                     img.style.height = "100%";

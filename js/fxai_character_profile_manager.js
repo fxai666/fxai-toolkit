@@ -404,7 +404,7 @@ function renderAvatarBox(item) {
     img.style.display = "block";
     img.onerror = function () { img.style.opacity = "0.3"; };
     if (sub && fname) {
-        img.src = apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname));
+        img.src = apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname) + "&thumb=1");
     }
     wrap.appendChild(img);
     box.appendChild(wrap);

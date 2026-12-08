@@ -41,6 +41,11 @@ THUMB_DIRNAME = ".fxai_thumbs"  # 旧位置（仅用于跳过列表与识别残�
 TRASH_DIRNAME = ".fxai_trash"
 HIDDEN_SKIP = {THUMB_DIRNAME, TRASH_DIRNAME, "__pycache__", ".git", ".ipynb_checkpoints"}
 
+# 缩略图统一口径：列表/选择器只显示小图，200px 宽足够；超过 40MB 的原图不解码，直接回退。
+# 所有取图入口（/fxweb/api/thumb、/fxai/image/preview、/fxai/image/v2/preview）共用这里的常量。
+DEFAULT_THUMB_WIDTH = 200
+MAX_THUMB_BYTES = 40 * 1024 * 1024
+
 # 受保护文件：不进列表、不可预览/下载/改名/移动/删除（resolve 层直接拦截）。
 # 放在素材库根目录下的数据库及其附属文件，误删会丢数据。
 PROTECTED_FILES = {"fxai.db", "fxai.db-wal", "fxai.db-shm", "fxai.db-journal"}
@@ -86,6 +91,18 @@ def data_dir():
 
 def thumb_dir():
     return os.path.join(DATA_DIR, THUMB_SUBDIR)
+
+
+def ensure_root():
+    """懒初始化：不经过素材库页面、只拿到绝对路径的模块也能用缩略图缓存。"""
+    if ROOT and DATA_DIR:
+        return ROOT
+    try:
+        import folder_paths
+        base = folder_paths.base_path
+    except Exception:
+        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return set_root(os.path.join(base, "fxai"), os.path.join(base, "fxweb"))
 
 
 def trash_dir():
@@ -446,26 +463,53 @@ def clear_stat_cache():
 
 
 # ------------------------------------------------------------------ 缩略图
-def thumb_key(rel_path, mtime, width):
-    raw = "%s|%d|%d" % (rel_path, int(mtime), width)
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+def thumb_prefix(rel_path):
+    """同一张原图的所有缩略图版本共享这个前缀，用于生成新版本时清掉旧版本。"""
+    return hashlib.sha1(rel_path.encode("utf-8")).hexdigest()[:20]
 
 
-def thumb_path(rel_path, mtime, width):
-    """缩略图固定存在 <fxai>/.fxai_thumbs/<hash>.webp，与素材目录完全隔离。"""
-    return os.path.join(thumb_dir(), "%s.webp" % thumb_key(rel_path, mtime, width))
+def thumb_key(rel_path, mtime):
+    """文件名 = <路径hash>-<mtime>。mtime 即版本号：同名覆盖后自动重新生成。"""
+    return "%s-%d" % (thumb_prefix(rel_path), int(mtime))
 
 
-def make_thumb(rel_path, abs_path, width=480):
-    """返回缩略图路径；没有 Pillow 或生成失败返回 None（调用方退回原图）。"""
+def thumb_path(rel_path, mtime):
+    """缩略图固定存在 <fxweb>/thumbs/<路径hash>-<mtime>.webp，与素材目录隔离。"""
+    return os.path.join(thumb_dir(), "%s.webp" % thumb_key(rel_path, mtime))
+
+
+def _drop_stale_thumbs(prefix, keep_path):
+    """删掉同一张原图的旧版本缩略图，避免同名覆盖后缓存目录堆垃圾。"""
+    d = thumb_dir()
+    keep = os.path.normcase(os.path.abspath(keep_path))
+    try:
+        for name in os.listdir(d):
+            if not (name.startswith(prefix + "-") and name.endswith(".webp")):
+                continue
+            full = os.path.join(d, name)
+            if os.path.normcase(os.path.abspath(full)) == keep:
+                continue
+            try:
+                os.remove(full)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def make_thumb(rel_path, abs_path):
+    """返回缩略图路径；命中缓存直接返回，否则解码生成；失败返回 None（调用方退回原图）。
+
+    宽度全系统统一 DEFAULT_THUMB_WIDTH，不作为参数传递、也不进缓存键。
+    """
     try:
         from PIL import Image
     except Exception:
         return None
     try:
-        width = max(120, min(int(width), 1600))
+        width = DEFAULT_THUMB_WIDTH
         mtime = os.path.getmtime(abs_path)
-        out = thumb_path(rel_path, mtime, width)
+        out = thumb_path(rel_path, mtime)
         if os.path.isfile(out) and os.path.getsize(out) > 0:
             return out
         os.makedirs(thumb_dir(), exist_ok=True)
@@ -476,9 +520,38 @@ def make_thumb(rel_path, abs_path, width=480):
             tmp = out + ".tmp"
             im.save(tmp, "WEBP", quality=82, method=4)
         os.replace(tmp, out)
+        _drop_stale_thumbs(thumb_prefix(rel_path), out)
         return out
     except Exception:
         return None
+
+
+def thumb_for_file(abs_path):
+    """统一缩略图入口：接受绝对路径，命中缓存直接给路径，未命中则生成。
+
+    节点侧的图片选择器只有 subdir + filename（拼出绝对路径），没有素材库的相对路径；
+    这里统一转成 ROOT 下的相对路径再复用 make_thumb 的缓存键，保证两边命中同一份缓存。
+    """
+    abs_path = os.path.abspath(abs_path)
+    if not os.path.isfile(abs_path):
+        return None
+    try:
+        if os.path.getsize(abs_path) > MAX_THUMB_BYTES:
+            return None
+        ensure_root()
+        return make_thumb(rel_of(abs_path), abs_path)
+    except Exception:
+        return None
+
+
+def warm_thumb(abs_path):
+    """后台预热缩略图：图片落盘时调用，不阻塞工作流/上传接口。"""
+    try:
+        import threading
+        threading.Thread(target=thumb_for_file, args=(abs_path,), daemon=True).start()
+        return True
+    except Exception:
+        return False
 
 
 def prune_thumbs(max_files=20000, max_age_days=60):
@@ -489,10 +562,20 @@ def prune_thumbs(max_files=20000, max_age_days=60):
     items = []
     now = time.time()
     removed = 0
+    # 旧格式：纯 hash（含废弃 520px）、<hash>-<mtime>-<width>；当前格式是 <hash>-<mtime>，保留
+    old_format = re.compile(r"^[0-9a-f]{20}(?:-\d+-\d+)?\.webp$")
     try:
         for name in os.listdir(d):
             full = os.path.join(d, name)
             if not os.path.isfile(full):
+                continue
+            if old_format.match(name):
+                # 旧格式不再被命中，启动时直接清掉，别等 60 天
+                try:
+                    os.remove(full)
+                    removed += 1
+                except OSError:
+                    pass
                 continue
             try:
                 st = os.stat(full)

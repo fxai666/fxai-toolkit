@@ -101,7 +101,7 @@ import { api } from "../../scripts/api.js";
 
                         paths.forEach(path => {
                             var img = new Image();
-                            img.src = `/fxai/image/v2/preview?filename=${encodeURIComponent(path)}&t=${Date.now()}`;
+                            img.src = `/fxai/image/v2/preview?filename=${encodeURIComponent(path)}&t=${Date.now()}&thumb=1`;
                             previewEl.appendChild(img);
                         });
                     }

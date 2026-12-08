@@ -5,6 +5,7 @@ import { CATEGORY_CONFIG } from "./fxai_category_config.js";
 // ==============================================
 // 工具：获取文件列表
 // ==============================================
+var lastMtimes = {};   // 文件名 → 真实修改时间，缩略图 URL 用它做缓存失效
 function fetchFileList(subdir) {
     return new Promise(function (resolve) {
         var url = api.apiURL("/fxai/image/v2/list?subdir=" + encodeURIComponent(subdir));
@@ -13,7 +14,10 @@ function fetchFileList(subdir) {
                 return resp.ok ? resp.json() : { files: [] };
             })
             .then(function (data) {
-                resolve(data.files || []);
+                var arr = data.files || [];
+                arr.mtimes = data.mtimes || {};
+                lastMtimes = arr.mtimes;
+                resolve(arr);
             })
             .catch(function () {
                 resolve([]);
@@ -142,7 +146,7 @@ window.FxAiCharacterAssetsSelector = function (selectStr) {
                 var splitArr = path.split("/");
                 var sub = splitArr[0];
                 var fname = splitArr[1];
-                var previewUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname));
+                var previewUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname) + "&t=" + (lastMtimes[fname] || Date.now()) + "&thumb=1");
 
                 var item = document.createElement("div");
                 item.className = "sel-item";
@@ -268,7 +272,7 @@ window.FxAiCharacterAssetsSelector = function (selectStr) {
             listContainer.innerHTML = "";
             fetchFileList(currentSubdir).then(function (files) {
                 files.forEach(function (filename) {
-                    var previewUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(currentSubdir) + "&filename=" + encodeURIComponent(filename));
+                    var previewUrl = api.apiURL("/fxai/image/v2/preview?subdir=" + encodeURIComponent(currentSubdir) + "&filename=" + encodeURIComponent(filename) + "&t=" + ((files.mtimes && files.mtimes[filename]) || Date.now()) + "&thumb=1");
                     var realPath = currentSubdir + "/" + filename;
                     var isSelected = selected.includes(realPath);
 

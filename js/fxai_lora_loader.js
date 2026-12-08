@@ -85,12 +85,8 @@ app.registerExtension({
                         addTableRow(self.table, self.lines,
                             item.lora_name || "",
                             item.model_strength || 1.0,
-                            item.clip_strength || -1.0,
                             item.trigger_words || [],
-                            item.enabled !== false,
-                            item.invert || false,
-                            item.fade_start || 1.0,
-                            item.fade_end || 1.0
+                            item.enabled !== false
                         );
                         updateHiddenData(self);
                     }
@@ -128,22 +124,14 @@ app.registerExtension({
                         var item = list[j];
                         var lora_name = item.lora_name || "";
                         var model_strength = item.model_strength || 1.0;
-                        var clip_strength = item.clip_strength || -1.0;
                         var trigger_words = item.trigger_words || [];
                         var enabled = item.enabled !== false;
-                        var invert = item.invert || false;
-                        var fade_start = item.fade_start || 1.0;
-                        var fade_end = item.fade_end || 1.0;
 
                         addTableRow(this.table, this.lines,
                             lora_name,
                             model_strength,
-                            clip_strength,
                             trigger_words,
-                            enabled,
-                            invert,
-                            fade_start,
-                            fade_end
+                            enabled
                         );
                     }
                 }
@@ -195,12 +183,8 @@ function createTableHeader(table) {
         { text: "序号", w: "40px" },
         { text: "LoRA名称" },
         { text: "权重", w: "35px" },
-        { text: "CLIP", w: "35px" },
         { text: "触发词", w: "160px" },
         { text: "启用", w: "30px" },
-        { text: "反转", w: "30px" },
-        { text: "淡入", w: "30px" },
-        { text: "淡出", w: "30px" },
         { text: "操作", w: "80px" }
     ];
     for (var i = 0; i < cols.length; i++) {
@@ -216,15 +200,11 @@ function createTableHeader(table) {
     table.appendChild(thead);
 }
 // 新增数据行
-function addTableRow(table, lines, lora_name, model_strength, clip_strength, trigger_words, enabled, invert, fade_start, fade_end) {
+function addTableRow(table, lines, lora_name, model_strength, trigger_words, enabled) {
     lora_name = lora_name || "";
     model_strength = model_strength || 1.0;
-    clip_strength = clip_strength || -1.0;
     trigger_words = trigger_words || [];
     enabled = enabled !== false;
-    invert = invert || false;
-    fade_start = fade_start || 1.0;
-    fade_end = fade_end || 1.0;
     var tr = document.createElement("tr");
     tr.style.height = "30px";
     // 序号
@@ -256,18 +236,6 @@ function addTableRow(table, lines, lora_name, model_strength, clip_strength, tri
     modelInput.value = model_strength;
     tdModel.appendChild(modelInput);
     tr.appendChild(tdModel);
-    // CLIP权重
-    var tdClip = document.createElement("td");
-    tdClip.style.padding = "2px";
-    var clipInput = document.createElement("input");
-    clipInput.type = "text";
-    clipInput.step = "0.1";
-    clipInput.style.width = "100%";
-    clipInput.style.height = "24px";
-    clipInput.style.boxSizing = "border-box";
-    clipInput.value = clip_strength;
-    tdClip.appendChild(clipInput);
-    tr.appendChild(tdClip);
     // 触发词
     var tdTrigger = document.createElement("td");
     tdTrigger.style.padding = "2px";
@@ -287,39 +255,6 @@ function addTableRow(table, lines, lora_name, model_strength, clip_strength, tri
     enableCheck.checked = enabled;
     tdEnable.appendChild(enableCheck);
     tr.appendChild(tdEnable);
-    // 反转
-    var tdInvert = document.createElement("td");
-    tdInvert.style.textAlign = "center";
-    tdInvert.style.padding = "2px";
-    var invertCheck = document.createElement("input");
-    invertCheck.type = "checkbox";
-    invertCheck.checked = invert;
-    tdInvert.appendChild(invertCheck);
-    tr.appendChild(tdInvert);
-    // 淡入
-    var tdFadeIn = document.createElement("td");
-    tdFadeIn.style.padding = "2px";
-    var fadeInInput = document.createElement("input");
-    fadeInInput.type = "text";
-    fadeInInput.step = "0.1";
-    fadeInInput.style.width = "100%";
-    fadeInInput.style.height = "24px";
-    fadeInInput.style.boxSizing = "border-box";
-    fadeInInput.value = fade_start;
-    tdFadeIn.appendChild(fadeInInput);
-    tr.appendChild(tdFadeIn);
-    // 淡出
-    var tdFadeOut = document.createElement("td");
-    tdFadeOut.style.padding = "2px";
-    var fadeOutInput = document.createElement("input");
-    fadeOutInput.type = "text";
-    fadeOutInput.step = "0.1";
-    fadeOutInput.style.width = "100%";
-    fadeOutInput.style.height = "24px";
-    fadeOutInput.style.boxSizing = "border-box";
-    fadeOutInput.value = fade_end;
-    tdFadeOut.appendChild(fadeOutInput);
-    tr.appendChild(tdFadeOut);
     // 操作按钮
     var tdBtn = document.createElement("td");
     tdBtn.style.textAlign = "center";
@@ -361,19 +296,19 @@ function addTableRow(table, lines, lora_name, model_strength, clip_strength, tri
         tdIdx: tdIdx,
         lora_name: lora_name,
         model_strength: model_strength,
-        clip_strength: clip_strength,
         trigger_words: trigger_words,
         enabled: enabled,
-        invert: invert,
-        fade_start: fade_start,
-        fade_end: fade_end
+        // 界面不暴露，固定取默认值；后端按默认处理即可
+        clip_strength: -1.0,
+        invert: false,
+        fade_start: 1.0,
+        fade_end: 1.0
     };
     lines.push(lineData);
     // 数据同步
     function syncData() {
         lineData.lora_name = nameInput.value.trim();
         lineData.model_strength = parseFloat(modelInput.value) || 1.0;
-        lineData.clip_strength = parseFloat(clipInput.value) || -1.0;
         var trigs = triggerInput.value.split(",").map(function (t) {
             return t.trim();
         }).filter(function (t) {
@@ -381,19 +316,12 @@ function addTableRow(table, lines, lora_name, model_strength, clip_strength, tri
         });
         lineData.trigger_words = trigs;
         lineData.enabled = enableCheck.checked;
-        lineData.invert = invertCheck.checked;
-        lineData.fade_start = parseFloat(fadeInInput.value) || 1.0;
-        lineData.fade_end = parseFloat(fadeOutInput.value) || 1.0;
         updateHiddenData(table.closest(".comfyui-widget-container").widget);
     }
     nameInput.oninput = syncData;
     modelInput.oninput = syncData;
-    clipInput.oninput = syncData;
     triggerInput.oninput = syncData;
     enableCheck.onchange = syncData;
-    invertCheck.onchange = syncData;
-    fadeInInput.oninput = syncData;
-    fadeOutInput.oninput = syncData;
     // 上下移动
     upBtn.onclick = function () {
         moveRow(table, lines, lineData, -1);
