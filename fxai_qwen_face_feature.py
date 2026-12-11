@@ -100,7 +100,10 @@ class FxAiQwenFaceFeature:
             images_vl.append(rgb)
             ref_latents.append(vae.encode(s))
 
-        keep_vision = len(ref_latents) == 0
+        # keep_vision 语义：只有「有图、但没经 VAE 编成 reference_latents」时才保留 vision token，
+        # 让图像条件走文本编码器。无图时置 True 属语义误用——新版 comfy 的 qwen_image21 编码器
+        # 认这个参数后，空图会走 vision 分支产出全零条件，采样结果为纯黑图。
+        keep_vision = bool(len(ref_latents) == 0 and len(images_vl) > 0)
         positive = clip.encode_from_tokens_scheduled(clip.tokenize(正向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
         negative = clip.encode_from_tokens_scheduled(clip.tokenize(负向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
 

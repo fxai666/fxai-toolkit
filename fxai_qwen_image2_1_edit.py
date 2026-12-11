@@ -64,7 +64,11 @@ class FxAiQwenImage21Edit:
                 
                 ref_latents.append(vae.encode(s))
 
-        keep_vision = len(ref_latents) == 0
+        # keep_vision 只对「有图但没走 reference_latents」有意义：那时 vision token 要留着，
+        # 让图像条件走文本编码器。**无图时不得置 True**——新版 qwen_image21 编码器在
+        # 空 images 上走 vision 分支会产出全零 conditioning，采样后全黑（2026-12-12 实测：
+        # 1024/1296/1536/1664/1920 五档全黑，喂任意一张图即正常）。
+        keep_vision = bool(len(ref_latents) == 0 and len(images_vl) > 0)
         positive = clip.encode_from_tokens_scheduled(clip.tokenize(正向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
         negative = clip.encode_from_tokens_scheduled(clip.tokenize(负向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
         
