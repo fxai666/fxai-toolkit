@@ -288,7 +288,14 @@ def file_item(full, rel_path):
 def list_dir(rel, keyword="", kind="", sort="name", order="asc", page=1, size=60):
     abs_dir = resolve(rel)
     if not os.path.isdir(abs_dir):
-        raise ValueError("目录不存在")
+        # 目录还没生成过（新用途的产物目录第一次跑之前、或手工删掉）当空目录返回，
+        # 别让页面落到「目录不存在」的报错页。面包屑照 path 拼，用户能自己退回上级。
+        page_size = max(1, min(int(size or 60), 500))
+        return {
+            "path": rel, "crumbs": crumbs_of(rel), "dirs": [], "files": [],
+            "total": 0, "total_size": 0, "total_size_str": hsize(0),
+            "page": 1, "pages": 1, "size": page_size, "dir_count": 0,
+        }
 
     dirs, files = [], []
     with os.scandir(abs_dir) as it:

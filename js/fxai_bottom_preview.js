@@ -157,8 +157,9 @@ app.registerExtension({
             };
 
             // 打开图片 + 绑定键盘左右箭头
+            // 统一在这里剥掉缩略图参数：网格里的 src 带 thumb=1，点开放大必须走原图
             window.fxaiOpenImage = (src) => {
-                bigImg.src = src;
+                bigImg.src = String(src || "").replace(/([?&])thumb=(?:1|true|yes)\b/gi, function (m, sep) { return sep === "?" ? "?" : ""; });
                 viewer.style.display = "flex";
                 
                 // 先清除旧事件
