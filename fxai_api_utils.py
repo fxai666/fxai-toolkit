@@ -2214,6 +2214,7 @@ from .fxai_character_profile_manager import (
     delete_character as _char_delete,
     get_characters_by_avatars as _char_by_avatars,
     save_characters_batch as _char_save_batch,
+    upsert_character as _char_upsert,
 )
 
 async def character_list(request):
@@ -2260,6 +2261,46 @@ async def character_by_avatars(request):
         return web.json_response({"error": "avatars 必须是数组"}, status=400)
     avatars = [str(x) for x in avatars if str(x).strip()]
     return web.json_response({"characters": _char_by_avatars(avatars)})
+
+async def character_upsert(request):
+    """插入或更新单个角色：按 avatar（无 avatar 时按 name）查，有就更新，没有才新增。
+    name 只写角色名本身，description 放项目出处、身份信息和备注。"""
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "需要 JSON body"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"error": "body 必须是角色对象"}, status=400)
+    item, created, updated = _char_upsert(data)
+    if not item:
+        return web.json_response({"error": "登记失败：至少需要 name 或 avatar"}, status=400)
+    return web.json_response({"success": True, "created": created, "updated": updated, "character": item})
+
+async def character_upsert_batch(request):
+    """批量插入或更新角色：已有记录更新音色/描述/名称，没有则新增。"""
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "需要 JSON body"}, status=400)
+    if not isinstance(data, list):
+        return web.json_response({"error": "body 必须是一个角色对象数组"}, status=400)
+    results = []
+    for item_data in data:
+        if not isinstance(item_data, dict):
+            results.append({"created": False, "updated": False, "character": None, "error": "条目必须是对象"})
+            continue
+        item, created, updated = _char_upsert(item_data)
+        results.append({"created": created, "updated": updated, "character": item})
+    return web.json_response({
+        "success": True,
+        "created_count": sum(1 for r in results if r.get("created")),
+        "updated_count": sum(1 for r in results if r.get("updated")),
+        "results": results,
+    })
+
+# 兼容旧路径名：ensure 语义已改为 upsert（有就更新，没有才新增）
+character_ensure = character_upsert
+character_ensure_batch = character_upsert_batch
 
 # ===================== __init__.py JS 预览 API =====================
 js_preview_content = None
@@ -2390,6 +2431,10 @@ try:
     PromptServer.instance.routes.post("/fxai/characters/save_batch")(character_save_batch)
     PromptServer.instance.routes.post("/fxai/characters/delete")(character_delete)
     PromptServer.instance.routes.post("/fxai/characters/by_avatars")(character_by_avatars)
+    PromptServer.instance.routes.post("/fxai/characters/ensure")(character_ensure)
+    PromptServer.instance.routes.post("/fxai/characters/ensure_batch")(character_ensure_batch)
+    PromptServer.instance.routes.post("/fxai/characters/upsert")(character_upsert)
+    PromptServer.instance.routes.post("/fxai/characters/upsert_batch")(character_upsert_batch)
 
     # JS 预览
     PromptServer.instance.routes.get("/fxai/image/bottom/preview.js")(fxai_bottom_preview)

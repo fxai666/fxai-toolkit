@@ -142,6 +142,66 @@ def get_characters_by_avatars(avatars):
     return result
 
 
+def upsert_character(data):
+    """插入或更新角色配置：按 avatar 查（无 avatar 时按 name 查），有就更新，没有才新增。
+
+    供各产线在提交渲染前调用：每次新提交都要检查音色是否已配上；
+    已有记录时，把本次传来的非空字段（name / avatar / voice / description）覆盖进去，
+    包括修改音色。空字段不覆盖，避免误清空已确认配置。
+    name 只写角色名本身（如「女主」「男主」）；description 放项目出处、身份信息和备注。
+    返回 (character_dict, created: bool, updated: bool)。
+    """
+    if not data:
+        return None, False, False
+    avatar = str(data.get("avatar", "") or "").strip()
+    name = str(data.get("name", "") or "").strip()
+    if not avatar and not name:
+        return None, False, False
+    conn = _get_conn()
+    if avatar:
+        row = conn.execute(
+            "SELECT * FROM character_profiles WHERE avatar=? ORDER BY id LIMIT 1", (avatar,)
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT * FROM character_profiles WHERE name=? ORDER BY id LIMIT 1", (name,)
+        ).fetchone()
+    if row:
+        old = _row_to_dict(row)
+        fields = {}
+        for key in CHARACTER_FIELDS:
+            raw = data.get(key, "")
+            if raw is None:
+                continue
+            val = str(raw).strip() if key != "description" else str(raw)
+            if val:
+                fields[key] = val
+        if not fields:
+            return old, False, False
+        sets = ", ".join(["%s=?" % k for k in fields])
+        values = list(fields.values()) + [old["id"]]
+        conn.execute(
+            "UPDATE character_profiles SET %s, updated_at=datetime('now','localtime') WHERE id=?"
+            % sets,
+            values,
+        )
+        conn.commit()
+        return get_character_by_id(old["id"]), False, True
+    payload = dict(data)
+    if not payload.get("name"):
+        payload["name"] = name or None
+    if not payload.get("avatar"):
+        payload["avatar"] = avatar
+    item = save_character(payload)
+    return item, bool(item), False
+
+
+def ensure_character(data):
+    """兼容旧调用名：实际走 upsert（有就更新，没有才新增），只保留两值返回。"""
+    item, created, updated = upsert_character(data)
+    return item, created
+
+
 def delete_character(row_id):
     conn = _get_conn()
     conn.execute("DELETE FROM character_profiles WHERE id=?", (row_id,))
