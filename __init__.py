@@ -134,7 +134,10 @@ NODE_REGISTRY = [
     ("FxAiPromptRelayEncode",     "fxai_prompt_relay_encode",   "凤希AI - 时序提示词编码器"),
     ("FxAiQwenEditEnhanced",      "fxai_qwen_edit_enhanced",    "凤希AI - 千问角色融合控制器"),
     ("FxAiQwenEditEnhancedV2",    "fxai_qwen_edit_enhanced_v2", "凤希AI - 千问图片编辑"),
-    ("FxAiMultiLinePrompt",       "fxai_multiline_prompt",      "凤希AI - 多行提示词"),
+    ("FxAiMultiLinePrompt",       "fxai_multiline_prompt",      "凤希AI - 多行提示词 - 索引取用（自带列表）"),
+    ("FxAiMultiLinePromptMap",    "fxai_multiline_prompt_map",  "凤希AI - 多行提示词 - 指定序号取用"),
+    ("FxAiPromptList",            "fxai_prompt_list",           "凤希AI - 多行提示词"),
+    ("FxAiPromptListLoader",      "fxai_prompt_list_loader",    "凤希AI - 提示词加载器"),
 
     # 视频类
     ("FxAiMiniMaxImageToVideoV2","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax图生视频V2"),
