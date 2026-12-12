@@ -44,10 +44,11 @@ L4  **接口**：`GET /fxai/guard/status`、`POST /fxai/guard/recover`。
 
         curl -X POST http://127.0.0.1:8188/fxai/guard/recover
 
-L5  **提交前预检**：挂在 `PromptQueue.put` 上，队列空时自动清一遍再入队，
-    UI 和所有脚本提交都覆盖。连续排队提交只有第一条会清，队列非空一律跳过 ——
-    卸模型会把正在跑的任务直接打死。脚本可先打 `POST /fxai/guard/preflight`
-    做严格校验（回收有失败步骤 / 显存余量不足就拒绝提交，提示重启）。
+L5  **提交前预检**：挂在 `PromptQueue.put` 上，**只对视频类任务**在队列空时自动清一遍
+    再入队（生图/写歌/人声分离一律不清，清了只会白烧重新 stage 的时间）。
+    连续排队提交只有第一条会清，队列非空一律跳过 —— 卸模型会把正在跑的任务直接打死。
+    脚本可先打 `POST /fxai/guard/preflight` 做严格校验（回收有失败步骤 / 显存余量不足
+    就拒绝提交，提示重启）。
 
 环境变量
 ========
@@ -571,12 +572,62 @@ def preflight(reason="提交前", min_free_gb=None, q=None):
     return out
 
 
+_VIDEO_CLASS_HINTS = (
+    # 视频类工作流独有节点（图片/写歌/人声分离都不含）——用于在没有 kind 标记时判类
+    "FxAiMiniMaxImageToVideo", "FxAiMiniMaxVideoSave", "FxAiVideoManager",
+    "LTXVConcatAVLatent", "RelayVSRConditioning", "VSRDecode",
+)
+_VIDEO_KINDS = {
+    "mv", "mv_seg", "mv_multiref", "mv_single", "mv_scese", "mv_scene",
+    "h3_swap", "h3swap", "short_drama", "drama", "digital_human", "dh",
+    "relay_vsr", "upscale", "video", "ad_video", "slide_video",
+}
+
+
+def _is_video_item(item):
+    """这条提交是不是「视频类任务」。
+
+    🔴 用户口径（2026-12-12 重申）：**生图提交前不许清显存/内存**，只有视频任务
+    第一次提交才清。以前这里无条件清，导致每张场景图提交时都 unload_all_models，
+    下一张又要重新 stage 权重（白烧几分钟）。
+
+    入队形态：`PromptQueue.put((number, prompt_id, prompt, extra_data, outputs, sensitive))`
+    ——是**元组**不是字典，早期按字典读会抛异常并误判成视频（实测 03:09 又清了一次）。
+    判类顺序：① `extra_data.fxai_kind`；② 图里有没有视频独有节点；③ 判不出来就**不清**
+    （视频侧还有客户端 `gpu_gate` 兜底，宁可少清不可误清）。
+    """
+    try:
+        if isinstance(item, (tuple, list)):
+            prompt = item[2] if len(item) > 2 else {}
+            extra = item[3] if len(item) > 3 else {}
+        elif isinstance(item, dict):
+            prompt = item.get("prompt") or {}
+            extra = item.get("extra_data") or {}
+        else:
+            return False
+        kind = str((extra or {}).get("fxai_kind") or "").strip().lower()
+        if kind:
+            return kind in _VIDEO_KINDS
+        for node in (prompt or {}).values():
+            if not isinstance(node, dict):
+                continue
+            ct = str(node.get("class_type") or "")
+            if any(h in ct for h in _VIDEO_CLASS_HINTS):
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def _patch_queue_put():
-    """所有 /prompt 提交的必经之路：队列空时自动做一次提交前清理。
+    """所有 /prompt 提交的必经之路：**视频类任务**队列空时自动做一次提交前清理。
 
     全局锁把「查队列 → 清理 → 入队」串行化。连续提交时第一条持锁清完并入队，
     后几条进来时 get_tasks_remaining() 已经 > 0，直接入队，
     绝不会在任务跑着的时候卸模型。
+
+    ⚠️ 生图/写歌/人声分离等非视频任务**一律不清**（`_is_video_item`）：清一次要重新
+    stage 十几 G 权重，图片任务被清一次就白烧 1-2 分钟，且完全没有收益。
     """
     if not _PREFLIGHT:
         return False
@@ -595,7 +646,8 @@ def _patch_queue_put():
         with _PREFLIGHT_LOCK:
             try:
                 if (self.get_tasks_remaining() == 0
-                        and time.time() - _state["last_preflight_at"] > 30):
+                        and time.time() - _state["last_preflight_at"] > 30
+                        and _is_video_item(item)):
                     preflight(reason="提交前(自动)", q=self)
             except Exception as e:
                 _log(f"提交前自动清理失败（不影响提交）：{type(e).__name__}: {e}")
