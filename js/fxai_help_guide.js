@@ -9,6 +9,15 @@ const DEFAULT_CONFIG = {
     // order 决定显示顺序；badge 是右侧小标签
     links: [
         {
+            icon: "📖",
+            label: "使用声明（使用前必读）",
+            desc: "官网《学习声明》原文，在界面内弹窗阅读，不跳走当前页",
+            url: "https://www.fxai.site/notice.html",
+            badge: "必读",
+            color: "linear-gradient(90deg,#334155,#0f172a)",
+            openNotice: true,   // 界面内 iframe 弹窗，和官网首页一致
+        },
+        {
             icon: "🎬",
             label: "新手第一步（3 分钟入门）",
             desc: "从打开界面到出第一张图，不知道点哪就先看这条",
@@ -18,16 +27,16 @@ const DEFAULT_CONFIG = {
         },
         {
             icon: "📚",
-            label: "工作流教程（按功能分类）",
-            desc: "一条视频讲透一条工作流：生图 / 口播 / 短剧 / 音乐",
+            label: "工作流教程及案例",
+            desc: "一条视频讲透一条工作流：生图 / 口播 / 短剧 / 音乐，附作品案例",
             url: "https://www.fxai.site/tutorial/index.html#workflow",
             badge: "必看",
             color: "linear-gradient(90deg,#2563eb,#4f46e5)",
         },
         {
             icon: "🚀",
-            label: "全自动创作教程",
-            desc: "一台电脑跑通从装到出片，整条链路完整走一遍",
+            label: "全自动创作教程及案例",
+            desc: "一台电脑跑通从装到出片，教程与作品案例都在这一页",
             url: "https://www.fxai.site/tutorial/index.html#auto",
             badge: "11:42",
             color: "linear-gradient(90deg,#7c3aed,#c026d3)",
@@ -45,7 +54,7 @@ const DEFAULT_CONFIG = {
         },
         {
             icon: "🗂️",
-            label: "资产管理（素材库）",
+            label: "资产管理（资产库）",
             desc: "上传和整理素材、角色图、场景图，出片前先把料放这儿",
             url: "/fxweb",          // 以 / 开头 = 同源，渲染时按当前访问地址拼
             badge: "本机",
@@ -55,8 +64,13 @@ const DEFAULT_CONFIG = {
     footer: "⚠️ 不看教程直接跑，八成会卡在素材路径和参数上。卡住了进群 775649071 问，别硬试。",
 };
 
+// 使用前必读：文案真身只有官网 notice.html 一份，和官网首页共用同一把 localStorage 钥匙。
+const NOTICE_URL = "https://www.fxai.site/notice.html";
+const NOTICE_KEY = "fxai_notice_seen_v1";
+let noticeModal = null;
+
 const FIX_W = 600;
-const FIX_H = 484;
+const FIX_H = 520;
 
 function cssText(pairs) { return pairs.join(";"); }
 
@@ -97,6 +111,89 @@ function clickable(el) {
         el.addEventListener(ev, (e) => e.stopPropagation());
     }
     return el;
+}
+
+// ===== 使用前必读弹层（与官网首页同一套行为） =====
+function noticeSeen() {
+    try { return localStorage.getItem(NOTICE_KEY) === "1"; } catch (e) { return false; }
+}
+
+function markNoticeSeen() {
+    try { localStorage.setItem(NOTICE_KEY, "1"); } catch (e) {}
+}
+
+function ensureNoticeModal() {
+    if (noticeModal) return noticeModal;
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText = cssText([
+        "position:fixed", "inset:0", "z-index:100000", "display:none",
+        "align-items:center", "justify-content:center",
+        "background:rgba(8,15,30,.68)", "backdrop-filter:blur(3px)",
+    ]);
+
+    const box = document.createElement("div");
+    box.style.cssText = cssText([
+        "width:90%", "max-height:88vh", "display:flex",
+        "flex-direction:column", "overflow:hidden", "border-radius:12px",
+        "background:#fff", "box-shadow:0 24px 70px rgba(0,0,0,.45)",
+    ]);
+
+    const head = document.createElement("div");
+    head.style.cssText = cssText([
+        "display:flex", "align-items:center", "justify-content:space-between",
+        "padding:12px 20px", "background:#101c31", "color:#fff",
+    ]);
+    const title = document.createElement("b");
+    title.textContent = "📖 使用前必读 · 学习声明";
+    title.style.cssText = "font-size:15px;font-weight:700;";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "关闭 ✕";
+    close.style.cssText = cssText([
+        "cursor:pointer", "background:none", "border:none", "color:#cfe0ff",
+        "font-size:14px", "font-weight:600", "padding:4px 10px", "border-radius:7px",
+    ]);
+    close.addEventListener("mouseenter", () => { close.style.background = "rgba(255,255,255,.12)"; });
+    close.addEventListener("mouseleave", () => { close.style.background = "none"; });
+    close.addEventListener("click", closeNoticeModal);
+    head.appendChild(title);
+    head.appendChild(close);
+
+    // iframe 真身只有官网一份，首次打开时才设 src，别在后台白加载。
+    const frame = document.createElement("iframe");
+    frame.title = "学习声明";
+    frame.loading = "lazy";
+    frame.style.cssText = "display:block;width:100%;height:min(74vh,760px);border:0;background:#fff;";
+
+    box.appendChild(head);
+    box.appendChild(frame);
+    wrap.appendChild(box);
+    // 点遮罩空白处关闭，点内容区不关。
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) closeNoticeModal(); });
+    (document.body || document.documentElement).appendChild(wrap);
+
+    noticeModal = { wrap, frame };
+    return noticeModal;
+}
+
+function openNoticeModal() {
+    const m = ensureNoticeModal();
+    if (!m.frame.getAttribute("src")) m.frame.src = NOTICE_URL;
+    m.wrap.style.display = "flex";
+}
+
+function closeNoticeModal() {
+    if (noticeModal) noticeModal.wrap.style.display = "none";
+    markNoticeSeen();
+}
+
+// 与官网一致：首次进入弹一次（700ms 后），关闭后记住，不再打扰。
+function scheduleFirstNotice() {
+    if (noticeSeen()) return;
+    const go = () => setTimeout(openNoticeModal, 700);
+    if (document.readyState === "complete") go();
+    else window.addEventListener("load", go, { once: true });
 }
 
 app.registerExtension({
@@ -175,6 +272,10 @@ app.registerExtension({
                     "transition:background .15s,border-color .15s",
                 ]);
                 clickable(a);
+                if (it.openNotice) {
+                    // 声明在界面内弹窗看，不跳走当前页（和官网首页「使用前必读」一样）。
+                    a.addEventListener("click", (e) => { e.preventDefault(); openNoticeModal(); });
+                }
                 a.addEventListener("mouseenter", () => {
                     a.style.background = "rgba(255,255,255,.13)";
                     a.style.borderColor = "rgba(255,255,255,.3)";
@@ -258,3 +359,5 @@ app.registerExtension({
         };
     },
 });
+
+scheduleFirstNotice();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>素材库 · 凤希AI</title>
+<title>资产库 · 凤希AI</title>
 <style>
   :root{
     --bg:#f4f5f9; --card:#ffffff; --line:#e6e8f0; --line2:#eef0f6;
@@ -512,7 +512,7 @@
   <div class="tbin">
     <div class="brand">
       <div class="logo"><svg class="ico" style="width:17px;height:17px"><use href="#i-box"/></svg></div>
-      <h1>素材库<span class="sub">凤希AI · ComfyUI 内置</span></h1>
+      <h1>资产库<span class="sub">凤希AI · ComfyUI 内置</span></h1>
     </div>
     <div class="grow"></div>
     <div class="srv" id="srvBox">
@@ -712,7 +712,7 @@
   <div class="box">
     <div class="lg"><svg class="ico" style="width:22px;height:22px"><use href="#i-lock"/></svg></div>
     <h2>需要访问口令</h2>
-    <p>这个素材库设置了访问口令</p>
+    <p>这个资产库设置了访问口令</p>
     <input type="text" id="gateInput" placeholder="输入口令"
            style="width:100%;padding:9px 11px;border:1px solid #e6e8f0;border-radius:9px;font-size:13.5px;outline:none;margin-bottom:12px">
     <button class="btn primary" id="gateOk" style="width:100%;justify-content:center">进入</button>
@@ -1936,6 +1936,62 @@
     }).catch(function (e) { toast(e.message, "err"); });
   });
 
+  /* ============================ 音量记忆 ============================ */
+  /* 素材是「听一下确认」的活儿：调好一次音量，下次再点开还是那个音量，
+     不用每开一条视频就重新拖。存浏览器本地，不跟着文件走，也不写进素材目录。 */
+  var VOL_KEY = "fxai.video.volume";
+  var volTimer = 0;
+
+  function readVolume() {
+    try {
+      var raw = localStorage.getItem(VOL_KEY);
+      // 没存过是 null，不能当 0 用——那等于一上手就静音
+      if (raw === null || raw === "") return null;
+      var n = parseFloat(raw);
+      return isFinite(n) && n >= 0 && n <= 1 ? n : null;
+    } catch (e) { return null; }
+  }
+  function saveVolume(v) {
+    try { localStorage.setItem(VOL_KEY, String(v)); } catch (e) { }
+  }
+  /* 单个播放器套上记忆音量；同一个播放器只套一次，之后用户自己拖的值不被抢回去 */
+  function applyVolumeTo(media) {
+    if (!media || (media.tagName !== "VIDEO" && media.tagName !== "AUDIO")) return;
+    if (media.__volApplied) return;
+    media.__volApplied = true;
+    var saved = readVolume();
+    if (saved === null) return;
+    try { media.__volSyncing = true; media.volume = saved; } catch (e) { } finally { media.__volSyncing = false; }
+  }
+  function applyVolumeIn(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll("video,audio").forEach(function (m) { applyVolumeTo(m); });
+  }
+  /* 一处调过，已经打开的其他播放器立刻跟上，不会「这里大那里小」 */
+  function syncVolume(vol, except) {
+    document.querySelectorAll("video,audio").forEach(function (el) {
+      if (el === except || !isFinite(el.volume)) return;
+      if (Math.abs(el.volume - vol) < 0.001) return;
+      try { el.__volSyncing = true; el.volume = vol; } catch (e) { } finally { el.__volSyncing = false; }
+    });
+  }
+  /* volumechange 不冒泡，用捕获才收得到弹框里刚插进来的播放器 */
+  document.addEventListener("volumechange", function (e) {
+    var el = e.target;
+    if (!el || (el.tagName !== "VIDEO" && el.tagName !== "AUDIO") || el.__volSyncing) return;
+    syncVolume(el.volume, el);
+    // 拖动过程很密，停手再落盘，保证存的是最终值
+    clearTimeout(volTimer);
+    volTimer = setTimeout(function () {
+      el.__volApplied = true;
+      saveVolume(el.volume);
+    }, 250);
+  }, true);
+  // 后插入的播放器（预览弹框、切上一条下一条）赶在出声前套上
+  document.addEventListener("loadedmetadata", function (e) {
+    if (e.target && e.target.tagName === "VIDEO") applyVolumeTo(e.target);
+  }, true);
+
   /* ============================ 预览 ============================ */
   /* 预览里的音视频必须真正停掉：只清 innerHTML 的话播放器有时会继续出声 */
   function stopStageMedia() {
@@ -1985,6 +2041,8 @@
         '<div style="font-size:12px;color:#8b93b8;margin-bottom:16px">' + esc(shotLabel(it.name)) + "</div>" +
         '<a class="btn primary" href="' + dlUrl(it.path, false, it.mtime) + '" style="color:#fff;border-color:transparent">下载文件</a></div>';
     }
+    // 刚插进来的播放器立刻套上次的音量，别等 loadedmetadata 先按 100% 响一下
+    applyVolumeIn(stage);
     $("pvMeta").innerHTML = '<span>' + esc(it.path) + "</span><span class=\"sp\">·</span><span>" +
       esc(it.size_str) + "</span><span class=\"sp\">·</span><span>" + esc(it.mtime_str) + "</span>";
     show("mPrev");
