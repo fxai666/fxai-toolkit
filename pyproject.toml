@@ -8,7 +8,7 @@ license = "MIT"
 [project.urls]
 Repository = "https://github.com/fxai666/fxai-toolkit"
 #  Used by Comfy Registry https://registry.comfy.org
-Documentation = "https://github.com/fxai666/fxai-toolkit/wiki"
+Documentation = "https://github.com/fxai666/fxai-toolkit#readme"
 "Bug Tracker" = "https://github.com/fxai666/fxai-toolkit/issues"
 
 [tool.comfy]
