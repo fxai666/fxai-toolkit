@@ -72,7 +72,7 @@ window.FxAiCharacterAssetsSelector = function (selectStr) {
         // 弹窗
         var modal = document.createElement("div");
         modal.style.cssText = `
-            width: 970px; max-width: 95vw;
+            width: 1070px; max-width: 95vw;
             height: 750px; max-height: 90vh;
             background: #222; border-radius: 10px;
             padding: 10px; box-sizing: border-box;

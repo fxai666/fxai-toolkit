@@ -18,7 +18,6 @@ app.registerExtension({
                 var w = this.widgets[i];
                 if (w && w.name === "prompts_data") {
                     this.promptsDataWidget = w;
-                    setTimeout(() => { w.hidden = true; }, 0);
                     break;
                 }
             }

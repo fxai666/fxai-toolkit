@@ -31,7 +31,7 @@
     backdrop-filter:saturate(180%) blur(12px);
     border-bottom:1px solid var(--line);
   }
-  .tbin{max-width:1320px; margin:0 auto; padding:12px 22px; display:flex; align-items:center; gap:14px}
+  .tbin{min-width:1000px; padding:12px 10px; display:flex; align-items:center; gap:14px}
   .brand{display:flex; align-items:center; gap:9px; flex:none}
   .logo{width:30px; height:30px; border-radius:9px; background:linear-gradient(135deg,#5b6ee1,#8b5cf6);
         display:flex; align-items:center; justify-content:center; color:#fff; flex:none}
@@ -89,7 +89,7 @@
 
   /* ---------------------------- 工具栏 ---------------------------- */
   /* 外框占满剩余高度且自身不滚，只把中间的内容区分给两个列表去滚 */
-  .wrap{max-width:1320px; width:100%; margin:0 auto; padding:16px 22px 10px;
+  .wrap{min-width:1000px; width:100%; margin:0 auto; padding:16px 10px 10px;
         flex:1; min-height:0; display:flex; flex-direction:column}
   .crumbs{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13px; color:var(--ink2);
           margin-bottom:14px; min-height:26px; flex:none}
@@ -156,7 +156,7 @@
   /* ---------------------------- 内容 ---------------------------- */
   .secttl{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--ink2);
           font-weight:600; margin:4px 0 10px; letter-spacing:.3px}
-  .secttl .cnt{font-weight:400; color:var(--ink3)}
+  .secttl .cnt{font-weight:400; color:var(--ink3); margin-left:auto; text-align:right}
   .secttl .lnk{margin-left:auto; font-weight:400; font-size:12px; color:var(--brand-d); cursor:pointer}
   .secttl .lnk:hover{text-decoration:underline}
 
@@ -189,7 +189,7 @@
   /* 文件夹：紧凑条目（几十上百个目录时，卡片样式要滚很久） */
   .dirhead{display:flex; align-items:center; gap:10px; margin:4px 0 9px; flex:none;
     font-size:12.5px; color:var(--ink2); font-weight:600; letter-spacing:.3px}
-  .dirhead .cnt{font-weight:400; color:var(--ink3)}
+  .dirhead .cnt{font-weight:400; color:var(--ink3); margin-left:auto; text-align:right}
   /* 当前路径（放在「文件夹」标题后面）：每段可点，回到上级 */
   .ptrail{display:inline-flex; align-items:center; gap:2px; min-width:0; max-width:52%;
     font-weight:400; font-size:12.5px; color:var(--ink3); overflow:hidden; white-space:nowrap;
@@ -201,7 +201,7 @@
   .ptrail .ptsep{color:#c8cde2; flex:none}
   .ptrow{margin:0 0 10px; padding-left:14px; font-size:12px}
   .ptrow .ptrail{max-width:100%}
-  .dirqin{margin-left:auto; width:190px; border:1px solid var(--line); border-radius:8px;
+  .dirqin{margin-left:14px; width:190px; border:1px solid var(--line); border-radius:8px;
     padding:5px 9px; font-size:12px; outline:none; background:#fff; color:var(--ink); font-weight:400}
   .dirqin:focus{border-color:#b9c0ea; box-shadow:0 0 0 3px rgba(79,91,213,.1)}
   .dirlist{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:0 14px;
@@ -1230,8 +1230,9 @@
   }
 
   function dirsHeadHtml(total, d) {
-    return '<div class="dirhead"><span class="dttl">文件夹 <span class="cnt" id="dirHeadCnt">(' + total + ")</span></span>" +
+    return '<div class="dirhead">' +
       pathTrail(d) +
+      '<span class="cnt">文件夹 <span id="dirHeadCnt">(' + total + ")</span></span>" +
       (total > 8 ? '<input class="dirqin" id="dirq" placeholder="按名字找目录" value="' + esc(state.dirq || "") + '">' : "") +
       "</div>";
   }
@@ -1272,8 +1273,8 @@
       }
       // 空目录也要保住「文件夹 + 当前路径」这行头。
       // 否则钻进一个空子目录，路径就没了，用户不知道自己站在哪一层。
-      var emptyHead = '<div class="dirhead"><span class="dttl">文件夹 <span class="cnt">(0)</span></span>' +
-        pathTrail(d) + "</div>";
+      var emptyHead = '<div class="dirhead">' +
+        pathTrail(d) + '<span class="cnt">文件夹 (0)</span></div>';
       // 空目录只说「这里是空的」就够了：右上角本来就有「上传」「新建文件夹」，
       // 底下再摆一遍按钮和「点右上角上传」的指路话，纯属重复。
       if (isTopRoot) {
@@ -1311,8 +1312,9 @@
           cnt = (d.total || files.length) + " 个" + (d.pages > 1 ? "，第 " + d.page + "/" + d.pages + " 页" : "") +
             " · " + (d.total_size_str || "");
         }
-        html += '<div class="files-pane"><div class="secttl">文件 <span class="cnt">(' +
-          esc(cnt) + ')</span>' + (hasDirs ? "" : pathTrail(d)) + "</div>" +
+        html += '<div class="files-pane"><div class="secttl">' +
+          (hasDirs ? "" : pathTrail(d)) +
+          '<span class="cnt">文件 (' + esc(cnt) + ')</span></div>' +
           '<div class="scrollbox"><div class="grid">';
         files.forEach(function (it) { html += cardHtml(it); });
         html += "</div></div></div>";

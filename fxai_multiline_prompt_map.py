@@ -22,12 +22,17 @@ class FxAiMultiLinePromptMap:
             "required": {
                 # 前端隐藏字段：由 js/fxai_multiline_prompt_map.js 写入 [[序号, 文本], ...]
                 "lines_data": ("STRING", {"default": "[]", "multiline": False}),
-                # 可连线，也可直接手填序号（0 基：0 对应界面上的序号 1）
-                "当前索引": ("INT", {"default": 0, "min": 0}),
+                # 由上游节点连线输入索引（0 基：0 对应界面上的序号 1），不在节点上手填
+                "当前索引": ("INT", {"default": 0, "min": 0, "forceInput": True}),
             },
             "optional": {
                 "通用提示词": ("STRING", {"default": "", "forceInput": True}),
                 "尾部通用提示词": ("STRING", {"default": "", "forceInput": True}),
+                # 命中序号时自定义文本与通用提示词的组合方式；默认追加，保持旧工作流行为
+                "提示词用法": (["追加", "替换"], {
+                    "default": "追加",
+                    "tooltip": "追加=通用词+本行+尾部词；替换=只用本行+尾部词（本行为空时仍用通用词）",
+                }),
             },
         }
 
@@ -36,7 +41,7 @@ class FxAiMultiLinePromptMap:
     FUNCTION = "execute"
     CATEGORY = "凤希AI/提示词"
 
-    def execute(self, lines_data="[]", 当前索引=0, 通用提示词="", 尾部通用提示词=""):
+    def execute(self, lines_data="[]", 当前索引=0, 通用提示词="", 尾部通用提示词="", 提示词用法="追加"):
         items = parse_keyed_list(lines_data)
         idx = int(当前索引)
         # 界面序号是 1 基，索引是 0 基，匹配时补 1
@@ -45,7 +50,14 @@ class FxAiMultiLinePromptMap:
 
         for no, text in items:
             if no == target_no:
-                message = f"第 {target_no} 条有单独写的提示词，这次就用它：{preview_text(text)}"
+                if 提示词用法 == "追加" or not text:
+                    # 追加模式用通用词；替换模式下当前行取出来是空值也退回通用词
+                    body_head = 通用提示词
+                    mode_note = "追加到通用提示词" if 提示词用法 == "追加" else "当前行为空，沿用通用提示词"
+                else:
+                    body_head = ""
+                    mode_note = "替换通用提示词"
+                message = f"第 {target_no} 条有单独写的提示词（{mode_note}）：{preview_text(text)}"
                 print(f"✅ [凤希AI] {now} {message}")
                 broadcast("scene_executing", {
                     "current": target_no,
@@ -54,7 +66,7 @@ class FxAiMultiLinePromptMap:
                     "hit": True,
                     "message": message,
                 })
-                return (join_prompt(通用提示词, text, 尾部通用提示词), True)
+                return (join_prompt(body_head, text, 尾部通用提示词), True)
 
         keys = [str(n) for n, _ in items]
         shown = "、".join(keys[:15]) + (f" 等 {len(keys)} 条" if len(keys) > 15 else "")

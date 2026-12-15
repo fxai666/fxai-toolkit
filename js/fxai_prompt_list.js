@@ -22,9 +22,6 @@ app.registerExtension({
                 var w = this.widgets[i];
                 if (w && w.name === "lines_data") {
                     this.linesDataWidget = w;
-                    (function (widget) {
-                        setTimeout(function () { widget.hidden = true; }, 0);
-                    })(w);
                     break;
                 }
             }

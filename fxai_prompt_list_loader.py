@@ -23,6 +23,11 @@ class FxAiPromptListLoader:
             "optional": {
                 "通用提示词": ("STRING", {"default": "", "forceInput": True}),
                 "尾部通用提示词": ("STRING", {"default": "", "forceInput": True}),
+                # 当前行与通用提示词的组合方式；默认替换（顶掉通用词，保留尾部）
+                "提示词用法": (["替换", "追加"], {
+                    "default": "替换",
+                    "tooltip": "替换=只用本行+尾部词（本行为空时仍用通用词）；追加=通用词+本行+尾部词",
+                }),
             },
         }
 
@@ -31,7 +36,7 @@ class FxAiPromptListLoader:
     FUNCTION = "load_prompt"
     CATEGORY = "凤希AI/提示词"
 
-    def load_prompt(self, 提示词列表, 当前索引, 通用提示词="", 尾部通用提示词=""):
+    def load_prompt(self, 提示词列表, 当前索引, 通用提示词="", 尾部通用提示词="", 提示词用法="替换"):
         lines = parse_prompt_list(提示词列表)
         total = len(lines)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -45,7 +50,15 @@ class FxAiPromptListLoader:
         # 索引越界/负数统一回卷，保证永远取到有效行
         idx = int(当前索引) % total
         body = lines[idx]
-        prompt = join_prompt(通用提示词, body, 尾部通用提示词)
+        if 提示词用法 == "追加":
+            body_head = 通用提示词
+        elif body:
+            # 替换模式：当前行有内容才顶掉通用词
+            body_head = ""
+        else:
+            # 当前行为空时不顶通用词，退回用它，避免结果只剩尾部
+            body_head = 通用提示词
+        prompt = join_prompt(body_head, body, 尾部通用提示词)
 
         message = f"正在使用第 {idx + 1}/{total} 条提示词：{preview_text(body)}"
         print(f"✅ [凤希AI] {now} {message}")

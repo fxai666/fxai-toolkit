@@ -21,9 +21,6 @@ app.registerExtension({
                 var w = this.widgets[i];
                 if (w && w.name === "cache_text") {
                     this.cacheWidget = w;
-                    setTimeout(function(){
-                        w.hidden = true;
-                    },0);
                     break;
                 }
             }

@@ -163,6 +163,8 @@ NODE_REGISTRY = [
     ("FxAiSeamColorMatch",        "fxai_seam_color_match",      "凤希AI - 接缝色彩对齐"),
     ("FxAiToneMatch",             "fxai_tone_match",            "凤希AI - 影调对齐（背景亮度）"),
     ("FxAiVideoUpscale",          "fxai_video_upscale_node",    "凤希AI - 视频超分放大"),
+    ("FxAiVideoAntiAlias",        "fxai_video_dlaa",            "凤希AI - 视频抗锯齿去闪烁"),
+    ("FxAiVideoAntiAliasChunks",  "fxai_video_dlaa",            "凤希AI - 视频抗锯齿去闪烁 - 分段"),
 
     # 控制/工具类
     ("FxAiSizeConfig",            "fxai_size_config",           "凤希AI - 宽高"),

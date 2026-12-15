@@ -10,7 +10,7 @@ class FxAiStartEndIndex:
         }
 
     RETURN_TYPES = ("INT", "INT", "INT")
-    RETURN_NAMES = ("开始索引", "结束索引", "总循环数")
+    RETURN_NAMES = ("开始索引", "结束索引", "实际循环次数")
     FUNCTION = "convert"
     CATEGORY = "凤希AI/工具"
 

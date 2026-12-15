@@ -43,7 +43,6 @@ app.registerExtension({
                 var w = this.widgets[i];
                 if (w && w.name === "角色数据") {
                     this.dataWidget = w;
-                    setTimeout(function () { w.hidden = true; }, 0);
                     break;
                 }
             }
