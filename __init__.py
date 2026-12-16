@@ -113,6 +113,7 @@ NODE_REGISTRY = [
     ("FxAiQwenEditThreeView",     "fxai_qwen_edit_three_view",  "凤希AI - 三视图生成器"),
     ("FxAiImageSelectorByIndex",  "fxai_image_selector_byindex","凤希AI - 获取资源图片"),
     ("FxAiQwenImage21Edit",       "fxai_qwen_image2_1_edit",    "凤希AI - 千问2.1图片编辑"),
+    ("FxAiMiniMaxH3ImageEdit",    "fxai_minimax_h3_image_edit", "凤希AI - MiniMax H3图片编辑"),
     ("FxAiQwenFaceFeature",       "fxai_qwen_face_feature",     "凤希AI - 人物面部特征图"),
     ("FxAiQwenImage21ThreeView",  "fxai_qwen_image2_1_three_view", "凤希AI - 千问2.1三视图生成器"),
 	
@@ -126,6 +127,7 @@ NODE_REGISTRY = [
     ("FxAiCharacterSelector",     "fxai_character_selector",      "凤希AI - 选择角色"),
 
     # 提示词类
+    ("FxAiImageRefFormatConvert", "fxai_image_ref_format",      "凤希AI - 图片指代格式转换"),
     ("FxAiPromptGenerator",       "fxai_prompt_optimization",   "凤希AI - 提示词优化 - 本地Ollama"),
     ("FxAiPromptManager",         "fxai_prompt_manager",        "凤希AI - 提示词管理"),
     ("FxAiLoadPromptByIndex",     "fxai_prompt_load",           "凤希AI - 提示词管理 - 提示词加载"),

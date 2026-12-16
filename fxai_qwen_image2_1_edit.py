@@ -3,6 +3,7 @@ import math
 import comfy.utils
 import node_helpers
 import comfy.model_management
+from fxai_image_ref_format import convert_refs
 
 DEFAULT_NEGATIVE = "丑陋，模糊，低分辨率，最差质量，低质量，JPEG伪影，解剖结构错误，畸形，毁容，突变，多余肢体，多余手臂，多余腿，畸形肢体，手部画得差，手部畸形，多余手指，缺少手指，手指缺失，手指融合，脸部画得差，脸部畸形，毁容的脸，斗鸡眼，长脖子，多余的眼睛，边框，画框，平铺重复，画得差，出框，错误，画面裁切，畸形的身体，杂乱背景，过度滤镜，画面暗沉发黑"
 
@@ -66,8 +67,10 @@ class FxAiQwenImage21Edit:
 
         # keep_vision：仅当「有图且未编码成 reference_latents」时保留 vision token。
         keep_vision = bool(len(ref_latents) == 0 and len(images_vl) > 0)
-        positive = clip.encode_from_tokens_scheduled(clip.tokenize(正向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
-        negative = clip.encode_from_tokens_scheduled(clip.tokenize(负向提示词, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
+        prompt = convert_refs(正向提示词, "<imageN>")
+        negative_prompt = convert_refs(负向提示词, "<imageN>")
+        positive = clip.encode_from_tokens_scheduled(clip.tokenize(prompt, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
+        negative = clip.encode_from_tokens_scheduled(clip.tokenize(negative_prompt, images=images_vl, keep_vision=keep_vision, prevent_empty_text=True))
         
         if len(ref_latents) > 0:
             positive = node_helpers.conditioning_set_values(positive, {"reference_latents": ref_latents}, append=True)
