@@ -11,7 +11,7 @@ const DEFAULT_CONFIG = {
         {
             icon: "📖",
             label: "使用声明（使用前必读）",
-            desc: "官网《学习声明》原文，在界面内弹窗阅读，不跳走当前页",
+            desc: "使用前必须先读完并同意《学习声明》，再开始动手操作",
             url: "https://www.fxai.site/notice.html",
             badge: "必读",
             color: "linear-gradient(90deg,#334155,#0f172a)",

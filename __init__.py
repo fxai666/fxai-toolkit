@@ -100,6 +100,7 @@ NODE_REGISTRY = [
     ("FxAiImageManager",          "fxai_image_manager",         "凤希AI - 图像管理器 - 群友扫地僧友情参与开发"),
     ("FxAiImageManagerV2",        "fxai_image_manager_v2",      "凤希AI - 图像管理器V2"),
     ("FxAiImageSaveV1",           "fxai_image_save",            "凤希AI - 图片保存V1（循环保存）"),
+    ("FxAiImageDirSelector",      "fxai_image_dir_selector",    "凤希AI - 图片目录选择"),
     ("FxAiLoadImageByIndex",      "fxai_image_load",            "凤希AI - 图像管理器 - 图片加载"),
     ("FxAiImageBatchLoad",        "fxai_image_batch_load",      "凤希AI - 图像管理器 - 批量获取"),
     ("FxAiImageGetSingle",        "fxai_image_get_single",      "凤希AI - 图像管理器 - 获取批量单图"),
