@@ -154,6 +154,27 @@ def _free_comfy_cache(free_gib=40.0):
         return 0.0
 
 
+def _free_pins():
+    """释放 ComfyUI 的 pinned（锁页）主机内存——**属于模型侧**，只在卸载模型时做。
+
+    什么时候调：仅在 ``unload_models=True`` 时（末尾「释放资源」节点统一卸模型的
+    那一步）。视频保存节点的段间清理（deep=True、unload_models=False）**绝不调**：
+    pinned 是模型权重的锁页副本，段间清掉会让下一段重新从磁盘读权重，无限循环
+    场景模型必须跨段常驻。
+
+    为什么不做阈值判断（原来的「可用内存离 40G 还差多少」写法已删）：
+    绝对 GiB 门槛在 16G/32G 机器上永远凑不满、64G+ 机器上又会跳过；既然这一步
+    本来就在卸模型，就一律把剩余的非活动 pin 清干净，不跟总内存挂钩。
+
+    :return: 实际释放的 GiB（拿不到就返回 0）
+    """
+    try:
+        freed = comfy.model_management.free_pins(1e30)
+        return (freed or 0) / 1073741824.0
+    except Exception:
+        return 0.0
+
+
 def release_resources(unload_models=True, empty_cuda=True, deep=False):
     """释放显存 / 内存。全包唯一的实现，各个清理节点都调它。
 
@@ -184,14 +205,8 @@ def release_resources(unload_models=True, empty_cuda=True, deep=False):
 
     # —— 内存侧三步，顺序不能换 ——
     cache_freed = _free_comfy_cache() if deep else 0.0    # 1. 断引用
-    if deep:
-        try:
-            from comfy import system_memory
-            shortfall = int(40 * 1073741824) - system_memory.virtual_memory_available()
-            if comfy.model_management.should_free_pins_for_ram_pressure(shortfall):
-                comfy.model_management.free_pins(shortfall + 512 * 1024 * 1024)
-        except Exception:
-            pass
+    # 段间（unload_models=False）只清缓存张量，绝不碰模型 pin；pin 归模型侧，卸载时一起清
+    pins_freed = _free_pins() if unload_models else 0.0
     gc.collect()                                          # 2. 回收对象
     if deep:
         gc.collect()
@@ -199,7 +214,7 @@ def release_resources(unload_models=True, empty_cuda=True, deep=False):
 
     rss_after = _rss_gib() if deep else None
     return {"rss_before": rss_before, "rss_after": rss_after, "trimmed": trimmed,
-            "cache_freed": cache_freed,
+            "cache_freed": cache_freed, "pins_freed": pins_freed,
             "elapsed": (time.time() - t0) if deep else 0.0}
 
 
