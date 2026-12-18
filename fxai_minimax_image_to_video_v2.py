@@ -484,9 +484,6 @@ class FxAiMiniMaxResampleCond:
                 "视频VAE": ("VAE",),
                 "AV潜变量": ("LATENT",),
             },
-            "optional": {
-                "剥离K帧": ("BOOLEAN", {"default": False}),
-            },
         }
 
     RETURN_TYPES = ("CONDITIONING",)
@@ -494,7 +491,7 @@ class FxAiMiniMaxResampleCond:
     FUNCTION = "run"
     CATEGORY = "凤希AI/MiniMax"
 
-    def run(self, 正向条件, 视频VAE, AV潜变量, 剥离K帧=False):
+    def run(self, 正向条件, 视频VAE, AV潜变量):
         samples = AV潜变量["samples"]
         video = samples.tensors[0] if getattr(samples, "is_nested", False) else samples
         if video.ndim != 5:
@@ -505,23 +502,18 @@ class FxAiMiniMaxResampleCond:
         c = []
         for t in 正向条件:
             n = [t[0], t[1].copy()]
-            if 剥离K帧:
-                n[1].pop("minimax_keyframes", None)
-            else:
-                keyframes = n[1].get("minimax_keyframes")
-                if keyframes:
-                    rebuilt = []
-                    for kf in keyframes:
-                        kf = dict(kf)
-                        img = kf.get("image_src", kf.get("image"))
-                        if img is not None:
-                            crop = kf.get("crop", "disabled")
-                            if img.shape[1] != th or img.shape[2] != tw:
-                                img = _resize(img, tw, th, crop)
-                            kf["latent"] = 视频VAE.encode(img)
-                        rebuilt.append(kf)
-                    n[1]["minimax_keyframes"] = rebuilt
+            keyframes = n[1].get("minimax_keyframes")
+            if keyframes:
+                rebuilt = []
+                for kf in keyframes:
+                    kf = dict(kf)
+                    img = kf.get("image_src", kf.get("image"))
+                    if img is not None:
+                        crop = kf.get("crop", "disabled")
+                        if img.shape[1] != th or img.shape[2] != tw:
+                            img = _resize(img, tw, th, crop)
+                        kf["latent"] = 视频VAE.encode(img)
+                    rebuilt.append(kf)
+                n[1]["minimax_keyframes"] = rebuilt
             c.append(n)
-        if 剥离K帧:
-            print("[凤希AI] 二采条件已剥离 K 帧，保留文本与参考图/音频", flush=True)
         return (c,)
