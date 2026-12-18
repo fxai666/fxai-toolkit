@@ -136,11 +136,18 @@ def _free_comfy_cache(free_gib=40.0):
 
     :return: 实际释放的 GiB（拿不到缓存就返回 0）
     """
+    target = _avail_bytes() + int(free_gib * 1073741824)
+    try:
+        from comfy import memory_management
+        freed = memory_management.extra_ram_release(target, free_active=True)
+        if freed:
+            return (freed or 0) / 1073741824.0
+    except Exception:
+        pass
     cache = _comfy_outputs_cache()
     if cache is None:
         return 0.0
     try:
-        target = _avail_bytes() + int(free_gib * 1073741824)
         freed = cache.ram_release(target, free_active=True)
         return (freed or 0) / 1073741824.0
     except Exception:
@@ -177,6 +184,14 @@ def release_resources(unload_models=True, empty_cuda=True, deep=False):
 
     # —— 内存侧三步，顺序不能换 ——
     cache_freed = _free_comfy_cache() if deep else 0.0    # 1. 断引用
+    if deep:
+        try:
+            from comfy import system_memory
+            shortfall = int(40 * 1073741824) - system_memory.virtual_memory_available()
+            if comfy.model_management.should_free_pins_for_ram_pressure(shortfall):
+                comfy.model_management.free_pins(shortfall + 512 * 1024 * 1024)
+        except Exception:
+            pass
     gc.collect()                                          # 2. 回收对象
     if deep:
         gc.collect()
