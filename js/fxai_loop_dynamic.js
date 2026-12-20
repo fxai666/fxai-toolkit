@@ -47,7 +47,10 @@ const CFG = {
 };
 
 const IN_LABEL = { flow: "循环体", condition: "条件" };
-const OUT_LABEL = { flow: "循环体", index: "序号" };
+// index 输出对外显示成「当前索引」，跟输入侧的「指定序号」区分开：
+// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张。两者各写各的提示。
+const OUT_LABEL = { flow: "循环体", index: "当前索引" };
+const OUT_TOOLTIP = { index: "当前索引 = 本轮取到的真实索引（基数为 0）。" };
 
 const isDynIn = (s) => s && typeof s.name === "string" && s.name.startsWith("initial_value");
 const isDynOut = (s) => s && typeof s.name === "string" && s.name.startsWith("value");
@@ -96,6 +99,9 @@ function applyLabels(node, cfg) {
             s.label = cfg.outLabel + ++n;
         } else if (OUT_LABEL[s.name]) {
             s.label = OUT_LABEL[s.name];
+            if (OUT_TOOLTIP[s.name]) {
+                s.tooltip = OUT_TOOLTIP[s.name];
+            }
         }
     }
     for (const w of node.widgets || []) {
