@@ -18,11 +18,14 @@ ComfyUI 的循环不是「跳回上一行」，而是节点在执行时返回
 
 - `flow` 用 `rawLink`，拿到的是**未解析的链接** `[node_id, slot]`，不是执行结果。
   结束节点靠 `flow[0]` 找到自己的开始节点，再从 dynprompt 里读它的 total。
-- `initial_value0` 是内部状态位（当前 index），放在 `hidden` 里，前端看不到；
+- `initial_value0` 是内部状态位（当前轮次），放在 `hidden` 里，前端看不到；
   `initial_value1..19` 才是用户能接的循环变量，共 20 个槽位。
 - `start_index`（开始索引）只挪「序号」的起点，不改变「跑几轮」：序号 = 开始索引 +
-  第几轮。内部状态位存的正是这个序号，所以结束节点的续跑条件是
-  `序号 + 1 < 循环次数 + 开始索引`。开始索引为 0 时，序号从 0 起、循环轮数不变。
+  第几轮。内部状态位存的正是这个轮次，所以结束节点的续跑条件是
+  `轮次 + 1 < 循环次数 + 开始索引`。开始索引为 0 时，轮次从 0 起、循环轮数不变。
+- `index` 输出直接给「真实索引」：非指定模式 = 开始索引 + 轮次（与老版一致），
+  指定模式 = 指定序号表查到的值。末尾的「轮次」槽保持 0..N-1 连续，只供结束节点
+  递推 +1，用户不用接 —— 否则指定序号时 1,4,5 会被递推成 2,5,6，循环跑偏。
 - 循环次数为 0 时，开始节点把每个 value 输出换成 `ExecutionBlocker`，
   循环体（含里面的保存节点）整个不执行，结束节点把初值原样透传出去。
 
@@ -58,11 +61,42 @@ _LOOP_END_TYPES = {
 }
 
 
+def _parse_指定序号(raw):
+    """把「指定序号」(1 基, 逗号分隔, 如 "2,5,6") 解析成 0 基真实索引列表。
+
+    - -1 / 空：不指定，走原来的「开始索引 + 循环次数」连续模式。
+    - 越界负数、非数字跳过；去重但保持填写顺序（生成顺序 = 填写顺序）。
+    - 不设上限：循环节点不需要知道总数，交给下游节点自然回卷。
+    """
+    text = str(raw or "").strip()
+    if text in ("", "-1", "－1"):
+        return []
+    out, seen = [], set()
+    for token in text.replace("，", ",").split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            no = int(token)
+        except ValueError:
+            print(f"[凤希AI] 循环：指定序号跳过非法值「{token}」")
+            continue
+        idx = no - 1
+        if idx < 0:
+            print(f"[凤希AI] 循环：指定序号 {no} 小于 1，已跳过")
+            continue
+        if idx in seen:
+            continue
+        seen.add(idx)
+        out.append(idx)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 计数循环
 # ---------------------------------------------------------------------------
 class FxAiForLoopStart:
-    """循环开始。输出 flow 给结束节点认，index 是当前序号（从 start_index 数）。"""
+    """循环开始。flow 给结束节点认，index 直接输出真实索引（指定模式查表后的值）。"""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -80,7 +114,18 @@ class FxAiForLoopStart:
                 }),
             },
             "optional": {
-                f"initial_value{i}": (ANY, {}) for i in range(1, MAX_FLOW_NUM)
+                **{f"initial_value{i}": (ANY, {}) for i in range(1, MAX_FLOW_NUM)},
+                # 指定序号：1 基逗号分隔，只跑写明的这几轮。放在 optional 末尾，
+                # 老工作流缺这个 widget 时按 default "-1" 走原来的连续模式。
+                "指定序号": ("STRING", {
+                    "default": "-1", "multiline": False,
+                    "tooltip": "指定只生成/返修第几个（1 基，逗号分隔，如 2,5,6）。\n"
+                               "-1 / 留空 = 沿用「开始索引 + 循环次数」连续生成。\n"
+                               "填写后：循环次数自动 = 序号个数，开始索引归 0；\n"
+                               "「index」输出直接变成每轮对应的真实 0 基索引，\n"
+                               "给提示词加载器取行、给图片保存当文件名，接 index 即可。\n"
+                               "末尾的「轮次」是循环内部递推用的，不用接。",
+                }),
             },
             "hidden": {
                 # index 是内部状态，递归时由结束节点回填，不给前端显示
@@ -92,39 +137,55 @@ class FxAiForLoopStart:
         }
         return inputs
 
-    RETURN_TYPES = ("FLOW_CONTROL", "INT") + (ANY,) * (MAX_FLOW_NUM - 1)
-    RETURN_NAMES = ("flow", "index") + tuple(f"value{i}" for i in range(1, MAX_FLOW_NUM))
+    # index 直接输出真实索引（指定模式=查表值，非指定模式=轮次，老工作流照旧）；
+    # 末尾追加「轮次」只给结束节点递推用，用户不用接。
+    RETURN_TYPES = ("FLOW_CONTROL", "INT") + (ANY,) * (MAX_FLOW_NUM - 1) + ("INT",)
+    RETURN_NAMES = ("flow", "index") + tuple(f"value{i}" for i in range(1, MAX_FLOW_NUM)) + ("轮次",)
     FUNCTION = "for_loop_start"
     CATEGORY = "凤希AI/循环"
 
-    def for_loop_start(self, total, start_index=0, prompt=None, extra_pnginfo=None, unique_id=None, **kwargs):
-        # 内部状态位 initial_value0 存的是「当前序号」，第一轮没有回填值，就从开始索引起步
-        base = 0 if start_index is None else int(start_index)
+    def for_loop_start(self, total, start_index=0, 指定序号="-1", prompt=None, extra_pnginfo=None, unique_id=None, **kwargs):
+        # 指定序号（1 基）→ 0 基真实索引；非指定模式为空列表，行为与原来完全一致。
+        indices = _parse_指定序号(指定序号)
+        # 指定模式：轮次从 0 起，循环次数 = 序号个数；total / start_index 都不再参与。
+        base = 0 if indices else (0 if start_index is None else int(start_index))
+        count = len(indices) if indices else total
+
+        # 内部状态位 initial_value0 存的是「轮次」，第一轮没有回填值，就从 base 起步
         i = kwargs.get("initial_value0", None)
         if i is None:
             i = base
 
-        if total <= 0:
+        if count <= 0:
             # 零次循环：把 value 输出全部 block 掉，循环体里的节点一个都不跑
-            return tuple(["stub"] + [ExecutionBlocker(None)] * MAX_FLOW_NUM)
+            return tuple(["stub"] + [ExecutionBlocker(None)] * (MAX_FLOW_NUM + 1))
+
+        # index 直接输出真实索引：指定模式查表，非指定模式=轮次（老工作流照旧）。
+        # 末尾「轮次」保留连续 0..N-1，专门给结束节点递推 +1，不能被真实索引污染。
+        if indices:
+            当前序号 = indices[i] if 0 <= i < len(indices) else i
+            print(f"[凤希AI] 循环：指定序号 {str(指定序号).strip()}，第 {i + 1}/{len(indices)} 轮 → 场景 {当前序号 + 1}")
+        else:
+            当前序号 = i
 
         graph = GraphBuilder()
         initial_values = {f"initial_value{n}": kwargs.get(f"initial_value{n}", None)
                           for n in range(1, MAX_FLOW_NUM)}
-        # 计数循环就是「条件恒真的 while」：condition 传 total，靠结束节点递增序号
-        graph.node("FxAiWhileLoopStart", condition=total, initial_value0=i, **initial_values)
+        # 计数循环就是「条件恒真的 while」：condition 传 count，靠结束节点递增轮次
+        graph.node("FxAiWhileLoopStart", condition=count, initial_value0=i, **initial_values)
         outputs = [kwargs.get(f"initial_value{n}", None) for n in range(1, MAX_FLOW_NUM)]
         return {
-            "result": tuple(["stub", i] + outputs),
+            # slot1=index 现在是真实索引；slot21=轮次留给递推。
+            "result": tuple(["stub", 当前序号] + outputs + [i]),
             "expand": graph.finalize(),
         }
 
 
 class FxAiForLoopEnd:
-    """循环结束。把「序号 + 1」和本轮算出来的值喂回开始节点。
+    """循环结束。把「轮次 + 1」和本轮算出来的值喂回开始节点。
 
-    序号从开始索引起步，所以跑完的条件是 `序号 + 1 < 循环次数 + 开始索引`，
-    循环次数本身仍然是「跑几轮」。
+    递推读开始节点的「轮次」槽（连续 0..N-1），跑完的条件是 `轮次 + 1 < 上界`；
+    指定模式上界为序号个数，非指定模式上界为 `循环次数 + 开始索引`。
     """
 
     @classmethod
@@ -167,6 +228,9 @@ class FxAiForLoopEnd:
         start_index = start_inputs.get("start_index", 0)
         if start_index is None:
             start_index = 0
+        # 指定序号：从开始节点读 widget 字符串解析真实索引列表。
+        # 指定模式下轮次从 0 起、上界 = 序号个数，total / start_index 都不再参与。
+        indices = _parse_指定序号(start_inputs.get("指定序号", "-1"))
         # 循环 0 次时用这些初值当结果
         skipped = {f"initial_value{i}": start_inputs.get(f"initial_value{i}", None)
                    for i in range(1, MAX_FLOW_NUM)}
@@ -174,12 +238,17 @@ class FxAiForLoopEnd:
         # total 是手填的常数：这里就能判断出「不跑」。
         # 直接返回 Blocker 而不是透传初值 —— 初值多半是 None（循环变量第一次用），
         # 透传下去下游会拿 None 报错；Blocker 让整条下游静默跳过。
-        if not is_link(total) and total <= 0:
+        # 指定模式不看 total，即使 total<=0 也照指定序号跑。
+        if not indices and not is_link(total) and total <= 0:
             return tuple(ExecutionBlocker(None) for _ in range(MAX_FLOW_NUM - 1))
 
-        # index + 1 < 循环次数 + 开始索引 就继续下一轮
-        nxt = graph.node("FxAiMathInt", a=[start_id, 1], b=1, operation="add")
-        if is_link(total) or is_link(start_index):
+        # 递推用「轮次」(slot 21)，不能用 index(slot 1)：index 现在是对外的真实索引，
+        # 指定序号时 1,4,5 若拿来 +1 会递推成 2,5,6，越跑越偏。
+        nxt = graph.node("FxAiMathInt", a=[start_id, 21], b=1, operation="add")
+        if indices:
+            # 指定模式：轮次 0..N-1 共 N 轮，上界就是序号个数。
+            stop = len(indices)
+        elif is_link(total) or is_link(start_index):
             stop = graph.node("FxAiMathInt", a=total, b=start_index, operation="add").out(0)
         else:
             stop = total + start_index
@@ -192,7 +261,8 @@ class FxAiForLoopEnd:
 
         # total 是连线进来的：跑不跑要等执行到才知道，用 lazy 的 ifElse 二选一。
         # 没选中的那个分支（被 block 的循环体）根本不会被求值，所以不会报错。
-        if is_link(total):
+        # 指定模式以序号个数为准，total 连线不再决定跑不跑，跳过这一层。
+        if is_link(total) and not indices:
             runs = graph.node("FxAiCompare", a=total, b=0, comparison="a > b")
             for i in range(1, MAX_FLOW_NUM):
                 fallback = skipped[f"initial_value{i}"]
