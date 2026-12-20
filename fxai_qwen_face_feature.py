@@ -62,13 +62,14 @@ class FxAiQwenFaceFeature:
                 "高度": ("INT", {"default": 1024, "min": 512, "max": 4096, "step": 32}),
             },
             "optional": {
-                # 🔴 自定义正向提示词：留空走系统默认，填了就以它为主。
+                # 🔴 自定义正向提示词：仅在传入参考头像时生效；留空走系统默认，填了就以它为主。
+                #    没传参考头像时本输入被忽略，一律走 POSITIVE_NO_AVATAR。
                 #    Qwen-Image-Edit 的参考图走 reference_latents 注入，提示词不写 <imageN> 也能带上参考图；
                 #    写 <image1>（参考头像/锁脸）、<image2>（人物图片/穿搭）可精确指定引用关系。
                 "提示词": ("STRING", {
                     "default": "",
                     "multiline": True,
-                    "tooltip": "留空=用系统默认的面部特写提示词；填写则以本提示为主（<image1>=参考头像，<image2>=人物图片）",
+                    "tooltip": "仅在传入参考头像时生效：留空=系统默认，填写=以本提示为主（<image1>=参考头像，<image2>=人物图片）；无头像时忽略本输入",
                 }),
                 "人物图片": ("IMAGE",),
                 "参考头像": ("IMAGE",),
@@ -84,6 +85,7 @@ class FxAiQwenFaceFeature:
         负向提示词 = DEFAULT_NEGATIVE
 
         # 🔴 自定义提示词优先：去空白后非空就以它为主，留空才回退到系统默认。
+        #    生效门槛：只在传入参考头像时才采用；无头像时本输入被忽略，一律走 POSITIVE_NO_AVATAR。
         自定义提示词 = (提示词 or "").strip()
 
         # 🔴 参考头像只取第一张＝人物头像（锁脸）；穿搭/饰品一律从人物图片（三/四视图产物）取。
@@ -99,12 +101,14 @@ class FxAiQwenFaceFeature:
             多余 = len(_to_image_list(参考头像)) - 1
             if 多余 > 0:
                 print(f"[凤希AI] 锚脸特写：参考头像传入 {多余 + 1} 张，只取第一张锁脸，其余 {多余} 张舍弃（穿搭已由人物图片带出）")
+            if 自定义提示词:
+                print("[凤希AI] 人物面部特征图：使用自定义提示词（已覆盖系统默认）")
         else:
-            正向提示词 = 自定义提示词 or POSITIVE_NO_AVATAR
+            # 🔴 没传参考头像：自定义提示词不生效，固定走系统默认
+            正向提示词 = POSITIVE_NO_AVATAR
             ordered = [首张人物] if 首张人物 is not None else []
-
-        if 自定义提示词:
-            print("[凤希AI] 人物面部特征图：使用自定义提示词（已覆盖系统默认）")
+            if 自定义提示词:
+                print("[凤希AI] 人物面部特征图：未传参考头像，忽略自定义提示词，走系统默认")
 
         ref_latents = []
         images_vl = []
