@@ -3,7 +3,7 @@
 // ==============================================
 // 机制说明：
 //   ComfyUI 的"默认工作流"本体 = 前端 bundle 里硬编码的 var K（已被 fxai_default_workflow.py 覆盖）
-//   本扩展负责把"打开后真正加载的那个文件"锁死成 TARGETS[0]。
+//   本扩展负责把"打开后真正加载的那个文件"锁死成 TARGETS[0]（仅启动页一个，不预加载其它工作流）。
 //
 //   🔴 不用 store.openWorkflow(wf, {force:true})：store 版签名只有一个参数，只管
 //      「激活状态 + 标签」、不重绘画布，会出现"标签名换了、画布还是上一次那条"，
@@ -24,16 +24,12 @@ import { app } from "../../scripts/app.js";
 
 const TARGETS = [
     "凤希AI使用帮助",          // 启动页（信息公示 + 使用帮助 + 经验分享三个展示节点）
-    "千问2.1图片处理",          // 生图
-    "MiniMax影视剧场双采版",     // 影视剧场
 ];
 
 // 每个目标工作流必须出现的特征节点（用于校验"画布内容真的换了"）
 // 指录取自云端工作流文件真实节点类型
 const FINGERPRINT = {
     "凤希AI使用帮助": ["FxAiBrandNotice", "FxAiHelpGuide", "FxAiExperienceShare"],
-    "千问2.1图片处理": ["FxAiQwenImage21Edit"],
-    "MiniMax影视剧场双采版": ["FxAiMiniMaxImageToVideoV2", "FxAiScreenManager"],
 };
 
 // 精确节点数（只对启动页生效）：多一个少一个都判定为"画布不对"，强制重画。
@@ -200,15 +196,11 @@ app.registerExtension({
             }
 
             try {
-                log("重画默认工作流 →", found.map((w) => w.path).join(", "));
+                log("重画默认工作流 →", first.path);
                 await renderWorkflow(first, targetName);
                 done = true;
                 finished = true;
 
-                const rest = found.slice(1).map((w) => w.path);
-                if (rest.length) {
-                    try { store.openWorkflowsInBackground({ left: [], right: rest }); } catch (e) {}
-                }
                 if (cur && cur !== first && cur.isTemporary) {
                     try { await store.closeWorkflow(cur); } catch (e) {}
                 }
