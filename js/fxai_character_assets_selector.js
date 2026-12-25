@@ -72,13 +72,30 @@ window.FxAiCharacterAssetsSelector = function (selectStr) {
         // 弹窗
         var modal = document.createElement("div");
         modal.style.cssText = `
-            width: 1090px; max-width: 95vw;
+            width: 1100px; max-width: 95vw;
             height: 750px; max-height: 90vh;
             background: #222; border-radius: 10px;
             padding: 10px; box-sizing: border-box;
             display: flex; flex-direction: column; gap: 16px;
         `;
         mask.appendChild(modal);
+
+        // 细滚动条样式（6px 圆角、透明轨道；仅在全局注入一次）
+        if (!document.getElementById("fxai-asset-scroll-style")) {
+            var styleEl = document.createElement("style");
+            styleEl.id = "fxai-asset-scroll-style";
+            styleEl.textContent = `
+                .fxai-asset-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+                .fxai-asset-scroll::-webkit-scrollbar-track { background: transparent; }
+                .fxai-asset-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 3px; }
+                .fxai-asset-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.48); }
+                .fxai-asset-scroll::-webkit-scrollbar-corner { background: transparent; }
+                @supports not selector(::-webkit-scrollbar) {
+                    .fxai-asset-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.28) transparent; }
+                }
+            `;
+            document.head.appendChild(styleEl);
+        }
 
         // 标题
         var title = document.createElement("div");
@@ -119,15 +136,18 @@ window.FxAiCharacterAssetsSelector = function (selectStr) {
         });
 
         // 图片展示区：弹性自动换行布局
+        // 滚动条 6px 细条 + 右负外边距补偿：滚动条出现不挤占内容宽度，每行张数不变
         var listContainer = document.createElement("div");
+        listContainer.className = "fxai-asset-scroll";
         listContainer.style.cssText = `
-            flex: 1; overflow-y: auto;
+            flex: 1; overflow-y: auto; margin-right: -6px;
             display: flex; flex-wrap: wrap; gap: 5px;
             padding:4px; align-content:flex-start;
         `;
         modal.appendChild(listContainer);
 
         var selectedWrap = document.createElement("div");
+        selectedWrap.className = "fxai-asset-scroll";
         selectedWrap.style.cssText = `
             min-height:86px; max-height:120px; overflow-x:auto; overflow-y:hidden;
             background:#2b2b2b; border-radius:6px; padding:10px;
