@@ -405,14 +405,39 @@ function addLine(node, defaultValue, defaultImgStr) {
     row.appendChild(materialBox);
     item.materialBox = materialBox;
 
+    function makeAddBox() {
+        var addBox = document.createElement("div");
+        addBox.className = "fxai-prompt-add-ref";
+        addBox.title = "点击选择参考图（可多选，也可少选；已有图片可继续增删）";
+        addBox.style.cssText = [
+            "width:90px", "height:90px", "flex-shrink:0", "position:relative",
+            "border-radius:4px", "border:1px dashed var(--comfy-menu-border-color)",
+            "background:var(--comfy-input-bg)", "cursor:pointer",
+            "display:flex", "flex-direction:column", "align-items:center", "justify-content:center",
+            "gap:2px", "box-sizing:border-box",
+        ].join(";");
+        var plus = document.createElement("div");
+        plus.textContent = "+";
+        plus.style.cssText = "font-size:30px;line-height:30px;font-weight:300;color:#8ab4ff;";
+        var caption = document.createElement("div");
+        caption.textContent = "选择参考图";
+        caption.style.cssText = "font-size:10px;color:#999;white-space:nowrap;";
+        addBox.append(plus, caption);
+        addBox.onclick = function (e) {
+            e.stopPropagation();
+            openMaterialSelector(item).then(function () {
+                renderMaterialBox();
+                updateHidden(node);
+            });
+        };
+        return addBox;
+    }
+
     function renderMaterialBox() {
         materialBox.innerHTML = "";
         var imgs = String(item.imgStr || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
         if (imgs.length === 0) {
-            var tip = document.createElement("span");
-            tip.textContent = "＋ 选择参考图";
-            tip.style.cssText = "color:#999;font-size:12px;padding:30px 8px;display:block;text-align:center;width:100%;";
-            materialBox.appendChild(tip);
+            materialBox.appendChild(makeAddBox());
             return;
         }
         imgs.forEach(function (path, index) {
@@ -471,6 +496,8 @@ function addLine(node, defaultValue, defaultImgStr) {
 
             materialBox.appendChild(wrap);
         });
+        // 常驻「＋」方块：已有图时仍可继续添加/更换，数量可多可少
+        materialBox.appendChild(makeAddBox());
     }
     item.renderMaterialBox = renderMaterialBox;
 
