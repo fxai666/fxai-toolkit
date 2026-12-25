@@ -514,11 +514,14 @@ class FxAiCompare:
         return (_COMPARE_OPS[comparison](a, b),)
 
 
+_IFELSE_MISSING = object()  # 区分「端口未接线」与「已接线但尚未求值(None)」
+
+
 class FxAiIfElse:
     """条件选择。没选中的那个分支是 lazy 的，不会被求值。
 
     这一点决定了「循环 0 次」能否优雅处理：被 block 的循环体挂在「为真」上，
-    条件为假时它根本不会被拉起来执行。
+    条件为假时它根本不会被拉起来执行。走到的分支没接线时，退回「默认值」。
     """
 
     @classmethod
@@ -527,8 +530,11 @@ class FxAiIfElse:
             "required": {
                 "条件": ("BOOLEAN", {"default": True,
                                   "tooltip": "为真只取「为真」分支，为假只取「为假」分支；未选中的分支不会执行。"}),
-                "为真": (ANY, {"lazy": True}),
-                "为假": (ANY, {"lazy": True}),
+            },
+            "optional": {
+                "为真": (ANY, {"lazy": True, "tooltip": "条件为真时输出这个值；不接或输出空时退回「默认值」。"}),
+                "为假": (ANY, {"lazy": True, "tooltip": "条件为假时输出这个值；不接或输出空时退回「默认值」。"}),
+                "默认值": (ANY, {"tooltip": "走到的那条分支没接线或输出空时，输出这个默认值；分支有值（含 ExecutionBlocker）时优先用分支。"}),
             },
         }
 
@@ -538,15 +544,18 @@ class FxAiIfElse:
     CATEGORY = "凤希AI/逻辑"
 
     @classmethod
-    def check_lazy_status(cls, 条件=True, 为真=None, 为假=None):
-        if 条件 and 为真 is None:
-            return ["为真"]
-        if not 条件 and 为假 is None:
-            return ["为假"]
+    def check_lazy_status(cls, 条件=True, 为真=_IFELSE_MISSING, 为假=_IFELSE_MISSING, 默认值=_IFELSE_MISSING):
+        chosen = 为真 if 条件 else 为假
+        if chosen is None:
+            # 已接线但还没求值，向引擎请求该分支；未接线的分支绝不请求，交给「默认值」兜底
+            return ["为真" if 条件 else "为假"]
         return []
 
-    def pick(self, 条件=True, 为真=None, 为假=None):
-        return (为真 if 条件 else 为假,)
+    def pick(self, 条件=True, 为真=_IFELSE_MISSING, 为假=_IFELSE_MISSING, 默认值=_IFELSE_MISSING):
+        chosen = 为真 if 条件 else 为假
+        if chosen is _IFELSE_MISSING or chosen is None:
+            return (None if 默认值 is _IFELSE_MISSING else 默认值,)
+        return (chosen,)
 
 
 # ---------------------------------------------------------------------------
