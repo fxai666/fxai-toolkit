@@ -65,7 +65,7 @@ class FxAiAudioMerge:
             temp_out = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
 
             cmd = [
-                "ffmpeg",
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
                 "-f", "concat",
                 "-safe", "0",
                 "-i", file_list_path,

@@ -184,7 +184,7 @@ async def upload_audio_custom(request):
             new_filename = f"{next_num:03d}_{base_name}.wav"
             wav_path = safe_path_join(target_dir, new_filename)
             cmd = [
-                "ffmpeg", "-i", raw_path,
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", raw_path,
                 "-f", "wav", "-y", wav_path
             ]
             subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)

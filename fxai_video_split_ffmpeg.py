@@ -115,7 +115,7 @@ class FxAiVideoSplitFFmpeg:
             tb_num = "1"
             tb_den = str(int(fps * 2))
 
-        cmd = ["ffmpeg", "-y"]
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
         cmd.extend(["-loop", "1", "-i", img_path])
         cmd.extend(["-t", str(dur_sec)])
 
@@ -140,7 +140,7 @@ class FxAiVideoSplitFFmpeg:
 
     def _cut_single_segment(self, src_video, start, end, out_temp):
         """截取源视频对应区间，c copy高速输出临时片段"""
-        cmd = ["ffmpeg", "-y", "-ss", str(start)]
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", str(start)]
         if end is not None:
             dur = end - start
             cmd.extend(["-t", str(dur)])
@@ -155,7 +155,7 @@ class FxAiVideoSplitFFmpeg:
             f.write(f"file '{head_path}'\n")
             f.write(f"file '{seg_path}'\n")
         cmd = [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "concat",
             "-safe", "0",
             "-i", list_txt,
@@ -238,7 +238,7 @@ class FxAiVideoSplitFFmpeg:
 
             # 第一段 或者 不启用片头：直接截取输出成品
             if seg_num == 1 or not enable_head:
-                cmd_cut = ["ffmpeg", "-y", "-ss", str(start_sec)]
+                cmd_cut = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", str(start_sec)]
                 if end_sec is not None:
                     dur = end_sec - start_sec
                     cmd_cut.extend(["-t", str(dur)])

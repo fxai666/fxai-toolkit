@@ -355,7 +355,7 @@ def transcode_hevc_to_h264(src_path, dst_path):
         # 全 GPU 流水线：硬件解 H265 → nvenc 编码 H264。
         # 硬件解码只产出 yuv420，自动规避 high profile 不支持 4:4:4 的问题。
         cmd = [
-            get_ffmpeg_bin(), '-y',
+            get_ffmpeg_bin(), '-y', '-hide_banner', '-loglevel', 'error',
             '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
             '-i', src_path,
             '-c:v', 'h264_nvenc', '-profile:v', 'high', '-preset', 'p4', '-cq', '23',
@@ -379,7 +379,7 @@ def transcode_hevc_to_h264(src_path, dst_path):
 def _transcode_cpu(src_path, dst_path):
     """CPU 软编码兜底（libx264）。保留 -pix_fmt yuv420p 兼容 4:4:4 源。"""
     cmd = [
-        get_ffmpeg_bin(), '-y',
+        get_ffmpeg_bin(), '-y', '-hide_banner', '-loglevel', 'error',
         '-i', src_path,
         '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '23',
         '-pix_fmt', 'yuv420p',   # 强制 4:2:0：兼容所有播放器，且避开 high profile 不支持 4:4:4 的报错

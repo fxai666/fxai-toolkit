@@ -58,7 +58,7 @@ def resolve_audio_path(audio_file):
         raise ValueError(f"未找到音频文件: {audio_file}")
 
     cmd = [
-        "ffmpeg", "-i", original_full_path,
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", original_full_path,
         "-vn", "-c:a", "pcm_f32le",
         "-af", "aresample=resampler=soxr:precision=28",
         "-f", "wav", "-y", wav_full_path
@@ -68,7 +68,7 @@ def resolve_audio_path(audio_file):
     except (subprocess.CalledProcessError, FileNotFoundError):
         # ffmpeg 缺少 soxr 重采样器时回退默认参数（仍保留 f32 无损格式）
         cmd = [
-            "ffmpeg", "-i", original_full_path,
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", original_full_path,
             "-vn", "-c:a", "pcm_f32le",
             "-f", "wav", "-y", wav_full_path
         ]

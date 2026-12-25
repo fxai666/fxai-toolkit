@@ -111,7 +111,7 @@ class FxAiVideoToVR:
                 vcodec = ["-c:v", "libx264", "-crf", "18"]
 
             ffmpeg_bin = get_ffmpeg_path()
-            cmd = [ffmpeg_bin, "-y", "-i", src, "-r", str(帧率FPS), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"] + vcodec
+            cmd = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", src, "-r", str(帧率FPS), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"] + vcodec
 
             w = 输出宽度
             h = w // 2

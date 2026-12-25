@@ -136,7 +136,7 @@ def save_video(images, save_dir, audio, fps=24, custom_num=0):
         temp_video = os.path.join(folder_paths.base_path, "fxai/video/temp", "fxai_temp_video.mp4") if has_audio else save_path
 
         cmd_video = [
-            'ffmpeg', '-y',
+            'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
             '-f', 'rawvideo',
             '-vcodec', 'rawvideo',
             '-s', f'{width}x{height}',
