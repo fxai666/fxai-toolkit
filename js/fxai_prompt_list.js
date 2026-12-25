@@ -16,6 +16,7 @@ var COL_MATERIAL = 380;   // 素材缩略图区：一行 3 张 90px + 添加按�
 var COL_LINE_MIN = 220;
 var COL_OPS = 87;
 var COL_GAP = 6;
+var ROW_MIN_HEIGHT = 120; // 单行最小高度：与左侧素材区一致（90 图 + 3 间距 + 16 标签 + 8 内边距 + 2 边框）
 var ROW_ITEM_COUNT = 5;   // 序号/素材/提示词/↑↓✕(合并为一格计算)
 var ROW_MIN_WIDTH = COL_NUM + COL_MATERIAL + COL_LINE_MIN + COL_OPS + COL_GAP * (ROW_ITEM_COUNT - 1);
 var CONTAINER_PADDING_RIGHT = 5;
@@ -383,7 +384,7 @@ function addLine(node, defaultValue, defaultImgStr) {
     var materialBox = document.createElement("div");
     materialBox.style.flex = "0 0 " + COL_MATERIAL + "px";
     materialBox.style.minWidth = COL_MATERIAL + "px";
-    materialBox.style.minHeight = "94px";
+    materialBox.style.minHeight = ROW_MIN_HEIGHT + "px";
     materialBox.style.padding = "4px";
     materialBox.style.borderRadius = "4px";
     materialBox.style.border = "1px dashed var(--comfy-menu-border-color)";
@@ -505,7 +506,8 @@ function addLine(node, defaultValue, defaultImgStr) {
     textarea.placeholder = "输入本行提示词...";
     textarea.style.flex = "1";
     textarea.style.minWidth = COL_LINE_MIN + "px";
-    textarea.style.minHeight = "94px";
+    textarea.style.height = ROW_MIN_HEIGHT + "px";
+    textarea.style.minHeight = ROW_MIN_HEIGHT + "px";
     textarea.style.padding = "6px 8px";
     textarea.style.borderRadius = "4px";
     textarea.style.fontFamily = "monospace";
