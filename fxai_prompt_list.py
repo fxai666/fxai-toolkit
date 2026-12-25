@@ -1,14 +1,14 @@
 # Copyright (c) 2026 凤希AI/www.fxai.site
 # Licensed under MIT License
-"""凤希AI - 多行提示词（纯列表编辑器）
+"""凤希AI - 多行提示词（行式素材 + 提示词编辑器）
 
-只有一个界面列表，不带任何左侧输入端口，输出整份提示词列表。
-按索引取用的动作交给「提示词加载器」完成，编辑与取用分离。
+每行前面可点选参考图（复用场景管理器的素材选择器），后面是提示词文本。
+不带任何左侧输入端口，整份列表输出给「提示词加载器」按索引取用，编辑与取用分离。
 """
 
 import datetime
 
-from fxai_prompt_list_utils import preview_text, parse_prompt_list
+from fxai_prompt_list_utils import preview_text, parse_prompt_rows
 
 
 class FxAiPromptList:
@@ -21,20 +21,23 @@ class FxAiPromptList:
             },
         }
 
-    RETURN_TYPES = ("LIST", "INT")
-    RETURN_NAMES = ("提示词列表", "总行数")
+    RETURN_TYPES = ("LIST", "INT", "LIST")
+    RETURN_NAMES = ("提示词列表", "总行数", "参考图路径列表")
     FUNCTION = "execute"
     CATEGORY = "凤希AI/提示词"
 
     def execute(self, lines_data="[]"):
-        lines = parse_prompt_list(lines_data)
+        rows = parse_prompt_rows(lines_data)
+        lines = [text for text, _ in rows]
+        ref_images = [images for _, images in rows]
         total = len(lines)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if total == 0:
-            print(f"✅ [凤希AI] {now} 提示词清单还是空的，请先在节点里写上提示词")
+            print(f"[凤希AI] {now} 多行提示词：清单还是空的，请先在节点里写上提示词")
         else:
-            print(f"✅ [凤希AI] {now} 提示词清单已载入，一共 {total} 条。第 1 条：{preview_text(lines[0])}")
-        return (lines, total)
+            with_img = sum(1 for images in ref_images if images.strip())
+            print(f"[凤希AI] {now} 多行提示词：已载入 {total} 条，其中 {with_img} 条配有参考图；第 1 条：{preview_text(lines[0])}")
+        return (lines, total, ref_images)
 
     @classmethod
     def IS_CHANGED(cls, **kwargs):

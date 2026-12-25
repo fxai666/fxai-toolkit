@@ -1,10 +1,49 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 
 /**
- * 凤希AI - 多行提示词（纯列表编辑器）
- * 左侧不暴露任何输入端口，界面只有一个可增删排序的提示词列表，
- * 序列化成 ["提示词1", "提示词2", ...] 写入隐藏字段 lines_data。
+ * 凤希AI - 多行提示词（行式素材 + 提示词编辑器）
+ *
+ * 与「影视剧场流场景管理」同款交互：每行前面是参考图缩略图选择区，
+ * 点开复用全局 FxAiCharacterAssetsSelector 弹窗挑选素材，后面是提示词文本框。
+ * 序列化成 [["提示词", "subdir/a.png,subdir/b.png"], ...] 写入隐藏字段 lines_data；
+ * 兼容旧格式 ["提示词1", "提示词2"]（加载时参考图为空）。
  */
+
+// 布局常量（与场景管理器同款列宽口径）
+var COL_NUM = 28;
+var COL_MATERIAL = 380;   // 素材缩略图区：一行 3 张 90px + 添加按钮
+var COL_LINE_MIN = 220;
+var COL_OPS = 87;
+var COL_GAP = 6;
+var ROW_ITEM_COUNT = 5;   // 序号/素材/提示词/↑↓✕(合并为一格计算)
+var ROW_MIN_WIDTH = COL_NUM + COL_MATERIAL + COL_LINE_MIN + COL_OPS + COL_GAP * (ROW_ITEM_COUNT - 1);
+var CONTAINER_PADDING_RIGHT = 5;
+var NODE_MARGIN = 10;
+var FIXED_WIDTH = ROW_MIN_WIDTH + CONTAINER_PADDING_RIGHT + NODE_MARGIN * 2 + 40;
+
+function syncContainerWidth(node) {
+    var el = node && node.scrollContainer;
+    if (!el) return;
+    var w = Math.max(ROW_MIN_WIDTH + CONTAINER_PADDING_RIGHT,
+                     Math.round(node.size[0] - NODE_MARGIN * 2));
+    if (node._fxContainerWidth !== w) {
+        node._fxContainerWidth = w;
+        el.style.width = w + "px";
+        el.style.minWidth = w + "px";
+    }
+    if (el.scrollLeft) el.scrollLeft = 0;
+}
+
+function applyNodeWidth(node) {
+    if (!node || !node.size) return;
+    if (node.size[0] < FIXED_WIDTH) {
+        node.size[0] = FIXED_WIDTH;
+        node.setSize([FIXED_WIDTH, node.size[1]]);
+    }
+    syncContainerWidth(node);
+}
+
 app.registerExtension({
     name: "FxAiPromptList",
     beforeRegisterNodeDef(nodeType, nodeData, app) {
@@ -13,6 +52,7 @@ app.registerExtension({
         var onNodeCreated = nodeType.prototype.onNodeCreated;
         var onConfigure = nodeType.prototype.onConfigure;
         var onSerialize = nodeType.prototype.onSerialize;
+        var onDrawForeground = nodeType.prototype.onDrawForeground;
 
         nodeType.prototype.onNodeCreated = function () {
             var r = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
@@ -29,41 +69,68 @@ app.registerExtension({
             this.scrollContainer = document.createElement("div");
             this.scrollContainer.style.height = "100%";
             this.scrollContainer.style.overflowY = "auto";
-            this.scrollContainer.style.overflowX = "hidden";
-            this.scrollContainer.style.minWidth = "760px";
+            this.scrollContainer.style.overflowX = "auto";
             this.scrollContainer.style.margin = "5px 0";
-            this.scrollContainer.style.paddingRight = "5px";
+            this.scrollContainer.style.paddingRight = CONTAINER_PADDING_RIGHT + "px";
+            this.scrollContainer.style.paddingBottom = "36px";
             this.scrollContainer.style.boxSizing = "border-box";
+            this.scrollContainer.style.position = "relative";
             this.addDOMWidget("lines_container", "container", this.scrollContainer);
 
             createHeader(this);
 
-            this.addWidget("button", "➕ 添加一行", null, (function (node) {
-                return function () { addLine(node); };
-            })(this));
+            var self = this;
+            this.toolbar = document.createElement("div");
+            this.toolbar.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 6px;box-sizing:border-box;position:fixed;left:0;right:0;bottom:0;background:var(--comfy-menu-bg,#1e1e1e);";
 
-            this.addWidget("button", "📋 批量粘贴", null, (function (node) {
-                return function () { openBatchPopup(node); };
-            })(this));
+            var addBtn = document.createElement("button");
+            addBtn.textContent = "➕ 添加一行";
+            addBtn.style.cssText = "padding:4px 10px;border:none;border-radius:4px;cursor:pointer;background:#4a86e8;color:#fff;";
+            addBtn.onclick = function () { addLine(self); };
+            this.toolbar.appendChild(addBtn);
 
-            // 默认给一行，避免空节点看着不知道怎么用
+            var batchImgBtn = document.createElement("button");
+            batchImgBtn.textContent = "🖼️ 批量选择素材";
+            batchImgBtn.title = "选择一个或多个参考图，统一应用到所有行";
+            batchImgBtn.style.cssText = "padding:4px 10px;border:none;border-radius:4px;cursor:pointer;background:#2a9d3f;color:#fff;";
+            batchImgBtn.onclick = function () { openBatchMaterial(self); };
+            this.toolbar.appendChild(batchImgBtn);
+
+            var batchTextBtn = document.createElement("button");
+            batchTextBtn.textContent = "📋 批量粘贴";
+            batchTextBtn.style.cssText = "padding:4px 10px;border:none;border-radius:4px;cursor:pointer;background:#666;color:#fff;";
+            batchTextBtn.onclick = function () { openBatchPopup(self); };
+            this.toolbar.appendChild(batchTextBtn);
+
+            this.scrollContainer.appendChild(this.toolbar);
+
             if (this.lines.length === 0) addLine(this);
 
-            const FIXED_WIDTH = 800;
             this.size[0] = FIXED_WIDTH;
             this.setSize(this.computeSize());
-            this.onResize = (size) => {
+            syncContainerWidth(this);
+            this.onResize = function (size) {
                 if (size[0] < FIXED_WIDTH) {
                     this.size[0] = FIXED_WIDTH;
                     this.setSize([FIXED_WIDTH, size[1]]);
                 }
+                syncContainerWidth(this);
             };
 
             return r;
         };
 
+        nodeType.prototype.onDrawForeground = function (ctx) {
+            var r = onDrawForeground ? onDrawForeground.apply(this, arguments) : undefined;
+            if (this.flags && this.flags.collapsed) return r;
+            applyNodeWidth(this);
+            return r;
+        };
+
         nodeType.prototype.onConfigure = function (o) {
             var r = onConfigure ? onConfigure.apply(this, arguments) : undefined;
+            var self = this;
+            setTimeout(function () { applyNodeWidth(self); }, 0);
             if (!o || !o.widgets_values) return r;
 
             var data = null;
@@ -81,9 +148,19 @@ app.registerExtension({
                 if (Array.isArray(list)) {
                     while (this.lines.length > 0) removeLine(this, this.lines[0]);
                     for (var j = 0; j < list.length; j++) {
-                        var item = list[j];
-                        var text = Array.isArray(item) ? (item[0] || "") : (item || "");
-                        addLine(this, text);
+                        var entry = list[j];
+                        var text = "";
+                        var imgStr = "";
+                        if (Array.isArray(entry)) {
+                            text = entry[0] || "";
+                            if (entry.length >= 2) imgStr = String(entry[1] || "");
+                        } else if (entry && typeof entry === "object") {
+                            text = entry["提示词文本"] || entry.text || "";
+                            imgStr = entry["参考图"] || entry["素材"] || entry.imgStr || "";
+                        } else {
+                            text = entry || "";
+                        }
+                        addLine(this, String(text), String(imgStr));
                     }
                     if (this.lines.length === 0) addLine(this);
                 }
@@ -100,7 +177,7 @@ app.registerExtension({
             if (this.linesDataWidget && this.lines) {
                 var values = [];
                 for (var i = 0; i < this.lines.length; i++) {
-                    values.push(this.lines[i].value);
+                    values.push([this.lines[i].value, this.lines[i].imgStr]);
                 }
                 var json = JSON.stringify(values);
                 this.linesDataWidget.value = json;
@@ -120,6 +197,22 @@ app.registerExtension({
         };
     },
 });
+
+function openBatchMaterial(node) {
+    if (typeof window.FxAiCharacterAssetsSelector !== "function") {
+        alert("素材选择器尚未加载，请刷新 ComfyUI 页面");
+        return;
+    }
+    window.FxAiCharacterAssetsSelector("").then(function (val) {
+        if (val === undefined || val === null || val === "") return;
+        for (var i = 0; i < node.lines.length; i++) {
+            var line = node.lines[i];
+            line.imgStr = String(val);
+            if (line.renderMaterialBox) line.renderMaterialBox();
+        }
+        updateHidden(node);
+    });
+}
 
 function openBatchPopup(node) {
     const mask = document.createElement("div");
@@ -141,7 +234,7 @@ function openBatchPopup(node) {
     title.style.cssText = "font-size:16px; font-weight:bold; margin-bottom:8px; text-align:center;";
 
     const tip = document.createElement("div");
-    tip.textContent = "一行一条提示词，空行自动忽略；支持直接粘贴 JSON 数组（[\"词1\",\"词2\"]），里面的括号、引号、换行都原样保留。";
+    tip.textContent = "一行一条提示词，空行自动忽略；支持直接粘贴 JSON 数组（[\"词1\",\"词2\"]），里面的括号、引号、换行都原样保留。已有参考图不受影响。";
     tip.style.cssText = "font-size:12px; color:#aaa; margin-bottom:10px; line-height:1.4;";
 
     const textarea = document.createElement("textarea");
@@ -183,10 +276,10 @@ function openBatchPopup(node) {
             return;
         }
         // 粘贴前如果只有一行且是空的，先清掉，避免留一条空行
-        if (node.lines.length === 1 && !node.lines[0].value) {
+        if (node.lines.length === 1 && !node.lines[0].value && !node.lines[0].imgStr) {
             removeLine(node, node.lines[0]);
         }
-        items.forEach(t => addLine(node, t));
+        items.forEach(t => addLine(node, t, ""));
         alert(`成功粘贴 ${items.length} 条提示词`);
         close();
     };
@@ -219,8 +312,9 @@ function createHeader(node) {
     var header = document.createElement("div");
     header.style.display = "flex";
     header.style.alignItems = "center";
-    header.style.gap = "6px";
+    header.style.gap = COL_GAP + "px";
     header.style.width = "100%";
+    header.style.minWidth = ROW_MIN_WIDTH + "px";
     header.style.marginBottom = "6px";
     header.style.paddingLeft = "2px";
     header.style.boxSizing = "border-box";
@@ -229,37 +323,44 @@ function createHeader(node) {
     header.style.color = "#ffffff";
 
     var labels = [
-        { text: "序号", width: "28px" },
-        { text: "提示词文本", flex: 1 },
-        { text: "操作", width: "90px" }
+        { text: "序号", width: COL_NUM },
+        { text: "参考图素材", width: COL_MATERIAL },
+        { text: "提示词文本", flex: 1, marginRight: -COL_GAP * 2 },
+        { text: "操作", width: COL_OPS }
     ];
     labels.forEach(item => {
         var span = document.createElement("span");
         span.textContent = item.text;
         span.style.textAlign = "center";
-        if (item.width) span.style.minWidth = item.width;
+        if (item.width) span.style.minWidth = item.width + "px";
         if (item.flex) span.style.flex = item.flex;
+        if (item.marginRight) span.style.marginRight = item.marginRight + "px";
         span.style.flexShrink = "0";
+        span.style.overflow = "hidden";
+        span.style.whiteSpace = "nowrap";
         header.appendChild(span);
     });
     node.scrollContainer.appendChild(header);
 }
 
-function addLine(node, defaultValue) {
+function addLine(node, defaultValue, defaultImgStr) {
     defaultValue = defaultValue || "";
+    defaultImgStr = defaultImgStr || "";
 
     var row = document.createElement("div");
     row.style.display = "flex";
+    row.style.flexWrap = "nowrap";
     row.style.alignItems = "flex-start";
-    row.style.gap = "6px";
+    row.style.gap = COL_GAP + "px";
     row.style.width = "100%";
+    row.style.minWidth = ROW_MIN_WIDTH + "px";
     row.style.marginBottom = "8px";
     row.style.boxSizing = "border-box";
 
     var lineNumLabel = document.createElement("span");
     lineNumLabel.textContent = (node.lines.length + 1) + ".";
-    lineNumLabel.style.minWidth = "28px";
-    lineNumLabel.style.textAlign = "right";
+    lineNumLabel.style.minWidth = COL_NUM + "px";
+    lineNumLabel.style.textAlign = "center";
     lineNumLabel.style.color = "var(--fg-color)";
     lineNumLabel.style.opacity = "0.7";
     lineNumLabel.style.fontFamily = "monospace";
@@ -267,12 +368,117 @@ function addLine(node, defaultValue) {
     lineNumLabel.style.lineHeight = "1.5";
     lineNumLabel.style.marginTop = "6px";
     lineNumLabel.style.flexShrink = "0";
+    row.appendChild(lineNumLabel);
+
+    var item = {
+        textarea: null,
+        materialBox: null,
+        row: row,
+        value: defaultValue,
+        imgStr: defaultImgStr,
+        label: lineNumLabel
+    };
+
+    // 参考图素材缩略图区（与场景管理器同款）
+    var materialBox = document.createElement("div");
+    materialBox.style.flex = "0 0 " + COL_MATERIAL + "px";
+    materialBox.style.minWidth = COL_MATERIAL + "px";
+    materialBox.style.minHeight = "94px";
+    materialBox.style.padding = "4px";
+    materialBox.style.borderRadius = "4px";
+    materialBox.style.border = "1px dashed var(--comfy-menu-border-color)";
+    materialBox.style.backgroundColor = "var(--comfy-input-bg)";
+    materialBox.style.boxSizing = "border-box";
+    materialBox.style.cursor = "pointer";
+    materialBox.style.display = "flex";
+    materialBox.style.flexWrap = "wrap";
+    materialBox.style.alignContent = "flex-start";
+    materialBox.style.gap = "4px";
+    materialBox.style.flexShrink = "0";
+    materialBox.onclick = function (e) {
+        if (e.target && e.target.tagName === "IMG") return;
+        openMaterialSelector(item).then(function () {
+            renderMaterialBox();
+            updateHidden(node);
+        });
+    };
+    row.appendChild(materialBox);
+    item.materialBox = materialBox;
+
+    function renderMaterialBox() {
+        materialBox.innerHTML = "";
+        var imgs = String(item.imgStr || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+        if (imgs.length === 0) {
+            var tip = document.createElement("span");
+            tip.textContent = "＋ 选择参考图";
+            tip.style.cssText = "color:#999;font-size:12px;padding:30px 8px;display:block;text-align:center;width:100%;";
+            materialBox.appendChild(tip);
+            return;
+        }
+        imgs.forEach(function (path, index) {
+            var parts = path.split("/");
+            var sub = parts[0] || "";
+            var fname = parts[1] || "";
+            var wrap = document.createElement("div");
+            wrap.style.width = "90px";
+            wrap.style.flexShrink = "0";
+            wrap.style.position = "relative";
+
+            var img = document.createElement("img");
+            img.style.cssText = "width:90px;height:90px;object-fit:cover;display:block;border-radius:4px;border:1px solid var(--comfy-menu-border-color);";
+            img.onerror = function () { img.style.opacity = "0.3"; };
+            if (sub && fname) {
+                var params = "subdir=" + encodeURIComponent(sub) + "&filename=" + encodeURIComponent(fname);
+                img.src = api.apiURL("/fxai/image/v2/preview?" + params + "&thumb=1");
+                // 点开放大走原图（不带 thumb）
+                img.title = "点击查看原图";
+                img.onclick = function (e) {
+                    e.stopPropagation();
+                    window.open(api.apiURL("/fxai/image/v2/preview?" + params), "_blank");
+                };
+            }
+            wrap.appendChild(img);
+
+            var numTag = document.createElement("div");
+            numTag.textContent = index + 1;
+            numTag.style.cssText = "position:absolute;top:0;left:0;width:18px;height:18px;background:rgba(0,0,0,0.6);color:#fff;font-size:11px;text-align:center;line-height:18px;border-radius:0 0 4px 0;z-index:2;";
+            wrap.appendChild(numTag);
+
+            var delBtn = document.createElement("div");
+            delBtn.textContent = "×";
+            delBtn.title = "移除此图";
+            delBtn.style.cssText = "position:absolute;top:0;right:0;width:18px;height:18px;background:#f54242;color:#fff;text-align:center;line-height:18px;font-size:13px;cursor:pointer;z-index:3;border-radius:0 0 0 4px;";
+            delBtn.onmousedown = function (e) { e.stopPropagation(); };
+            delBtn.onclick = function (e) {
+                e.stopPropagation();
+                var arr = String(item.imgStr || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+                arr.splice(index, 1);
+                item.imgStr = arr.join(",");
+                renderMaterialBox();
+                updateHidden(node);
+            };
+            wrap.appendChild(delBtn);
+
+            var picLabel = document.createElement("input");
+            picLabel.type = "text";
+            picLabel.value = "<Picture " + (index + 1) + ">";
+            picLabel.title = "双击选中便于复制（对应第 " + (index + 1) + " 张参考图）";
+            picLabel.style.cssText = "width:100%;height:16px;box-sizing:border-box;margin-top:3px;padding:0 2px;font-size:10px;text-align:center;color:var(--fg-color);background:var(--comfy-input-bg);border:1px solid var(--comfy-menu-border-color);border-radius:3px;";
+            picLabel.onclick = function (e) { e.stopPropagation(); };
+            picLabel.onmousedown = function (e) { e.stopPropagation(); };
+            picLabel.onfocus = function () { picLabel.select(); };
+            wrap.appendChild(picLabel);
+
+            materialBox.appendChild(wrap);
+        });
+    }
+    item.renderMaterialBox = renderMaterialBox;
 
     var textarea = document.createElement("textarea");
-    textarea.placeholder = "输入提示词...";
+    textarea.placeholder = "输入本行提示词...";
     textarea.style.flex = "1";
-    textarea.style.minWidth = "0";
-    textarea.style.minHeight = "60px";
+    textarea.style.minWidth = COL_LINE_MIN + "px";
+    textarea.style.minHeight = "94px";
     textarea.style.padding = "6px 8px";
     textarea.style.borderRadius = "4px";
     textarea.style.fontFamily = "monospace";
@@ -283,34 +489,24 @@ function addLine(node, defaultValue) {
     textarea.style.resize = "vertical";
     textarea.style.boxSizing = "border-box";
     textarea.value = defaultValue;
+    row.appendChild(textarea);
+    item.textarea = textarea;
 
     var upBtn = makeBtn("↑", "上移此行", "#4a86e8");
     var downBtn = makeBtn("↓", "下移此行", "#4a86e8");
     var delBtn = makeBtn("✕", "删除此行", "#c52222");
-
-    row.appendChild(lineNumLabel);
-    row.appendChild(textarea);
     row.appendChild(upBtn);
     row.appendChild(downBtn);
     row.appendChild(delBtn);
-    node.scrollContainer.appendChild(row);
 
-    var item = {
-        textarea: textarea,
-        upBtn: upBtn,
-        downBtn: downBtn,
-        delBtn: delBtn,
-        row: row,
-        value: defaultValue,
-        label: lineNumLabel
-    };
+    node.scrollContainer.appendChild(row);
     node.lines.push(item);
+    renderMaterialBox();
 
     textarea.addEventListener("input", function () {
         item.value = textarea.value;
         updateHidden(node);
     });
-
     upBtn.onclick = function () { moveLine(node, item, -1); };
     downBtn.onclick = function () { moveLine(node, item, 1); };
     delBtn.onclick = function () { removeLine(node, item); };
@@ -322,12 +518,24 @@ function addLine(node, defaultValue) {
     updateHidden(node);
 }
 
+function openMaterialSelector(item) {
+    if (typeof window.FxAiCharacterAssetsSelector !== "function") {
+        alert("素材选择器尚未加载，请刷新 ComfyUI 页面");
+        return Promise.resolve();
+    }
+    return window.FxAiCharacterAssetsSelector(String(item.imgStr || "")).then(function (val) {
+        if (val !== undefined && val !== null) {
+            item.imgStr = String(val);
+        }
+    });
+}
+
 function makeBtn(text, title, bg) {
     var btn = document.createElement("button");
     btn.textContent = text;
     btn.title = title;
-    btn.style.width = "28px";
-    btn.style.height = "28px";
+    btn.style.width = "25px";
+    btn.style.height = "25px";
     btn.style.borderRadius = "4px";
     btn.style.border = "none";
     btn.style.cursor = "pointer";
@@ -382,7 +590,7 @@ function updateHidden(node) {
 
     var values = [];
     for (var i = 0; i < node.lines.length; i++) {
-        values.push(node.lines[i].value);
+        values.push([node.lines[i].value, node.lines[i].imgStr]);
     }
     var data = JSON.stringify(values);
     node.linesDataWidget.value = data;

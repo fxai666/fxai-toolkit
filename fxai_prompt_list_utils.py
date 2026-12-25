@@ -2,22 +2,21 @@
 # Licensed under MIT License
 """多行提示词公共解析工具。
 
-统一把「前端列表序列化出来的 JSON」解析成纯文本行列表（list[str]），
-兼容三种历史形态：
-  1. ["提示词A", "提示词B"]                —— 纯文本数组（当前前端写入格式）
-  2. [["提示词A", 15, 0], ...]             —— 场景管理器式多字段行
-  3. {"提示词文本": "..."}                 —— 字典行
+统一把「前端列表序列化出来的 JSON」解析成行数据，兼容以下形态：
+  1. ["提示词A", "提示词B"]                —— 纯文本数组（旧前端写入格式）
+  2. [["提示词A", "subdir/a.png,subdir/b.png"], ...] —— 带行内参考图的新格式
+  3. [["提示词A", 15, 0], ...]             —— 场景管理器式多字段行
+  4. {"提示词文本": "...", "素材": "..."}  —— 字典行
 另外兼容「纯文本一行一条」的兜底输入（JSON 解析失败时）。
 """
 
 import json
 
 
-def parse_prompt_list(raw):
-    """把各种形态的提示词数据解析为 list[str]（保序、不丢空行）。"""
+def _parse_raw_items(raw):
     if isinstance(raw, list):
-        items = raw
-    elif isinstance(raw, str):
+        return raw
+    if isinstance(raw, str):
         s = raw.strip()
         if not s:
             return []
@@ -25,25 +24,47 @@ def parse_prompt_list(raw):
             items = json.loads(s)
         except Exception:
             # JSON 解析失败：按纯文本一行一条兜底
-            items = s.splitlines()
-    else:
-        return []
+            return s.splitlines()
+        return items if isinstance(items, list) else []
+    return []
 
-    if not isinstance(items, list):
-        return []
 
-    lines = []
-    for item in items:
-        if isinstance(item, list):
-            lines.append("" if len(item) == 0 or item[0] is None else str(item[0]))
+def parse_prompt_rows(raw):
+    """把各种形态的提示词数据解析为 [(提示词:str, 参考图路径串:str), ...]。
+
+    保序、不丢空行；参考图路径串为逗号分隔的 subdir/filename，无图时为空串。
+    """
+    rows = []
+    for item in _parse_raw_items(raw):
+        text = ""
+        images = ""
+        if isinstance(item, (list, tuple)):
+            if len(item) == 0:
+                pass
+            elif isinstance(item[0], (int, float)) and not isinstance(item[0], bool) and len(item) >= 2:
+                # 场景管理器式多字段行：[时长, 提示词, ..., 图片索引]
+                text = "" if item[1] is None else str(item[1])
+            else:
+                text = "" if item[0] is None else str(item[0])
+                if len(item) >= 2 and item[1] is not None:
+                    images = str(item[1])
         elif isinstance(item, dict):
             text = item.get("提示词文本")
             if text is None:
                 text = item.get("text", "")
-            lines.append("" if text is None else str(text))
+            for key in ("参考图", "素材", "图片路径", "images", "imgStr"):
+                if item.get(key):
+                    images = str(item[key])
+                    break
         else:
-            lines.append("" if item is None else str(item))
-    return lines
+            text = "" if item is None else str(item)
+        rows.append((text, images))
+    return rows
+
+
+def parse_prompt_list(raw):
+    """把各种形态的提示词数据解析为 list[str]（保序、不丢空行）。"""
+    return [text for text, _ in parse_prompt_rows(raw)]
 
 
 def join_prompt(head, body, tail):
