@@ -142,7 +142,6 @@ NODE_REGISTRY = [
     ("FxAiMultiLinePromptMap",    "fxai_multiline_prompt_map",  "凤希AI - 多行提示词 - 指定序号取用"),
     ("FxAiPromptList",            "fxai_prompt_list",           "凤希AI - 多行提示词"),
     ("FxAiPromptListLoader",      "fxai_prompt_list_loader",    "凤希AI - 提示词加载器"),
-    ("FxAiPromptRefImage",        "fxai_prompt_ref_image",      "凤希AI - 提示词参考图加载"),
 
     # 视频类
     ("FxAiMiniMaxImageToVideoV2","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax图生视频V2"),
