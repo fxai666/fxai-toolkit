@@ -26,6 +26,33 @@ import fxai_task_store
 from fxai_image_manager_v2 import safe_path_join, get_image_dir
 
 
+def _to_int_index(value):
+    """把「图片序号」统一规范成 int。
+
+    条件选择等逻辑节点的默认值是文本输入框，可能传出 "0" / "-1" 这类数字字符串；
+    空串或非数字回退 -1（时间戳命名），避免和 0 比较时抛 TypeError。
+    """
+    if value is None:
+        return -1
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return -1
+        try:
+            return int(float(text))
+        except ValueError:
+            print("[凤希AI] 图片保存：序号「%s」不是整数，已按时间戳命名" % text)
+            return -1
+    print("[凤希AI] 图片保存：序号类型不支持（%s），已按时间戳命名" % type(value).__name__)
+    return -1
+
+
 class FxAiImageSaveV1:
     CATEGORY = "凤希AI/图片"
     FUNCTION = "run"
@@ -47,6 +74,7 @@ class FxAiImageSaveV1:
         if 图片 is None:
             return (图片, "", "")
 
+        图片序号 = _to_int_index(图片序号)
         save_subdir = (目录 or "sucai").strip() or "sucai"
         target_dir = get_image_dir(save_subdir)
 
