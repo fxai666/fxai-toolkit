@@ -65,23 +65,24 @@ class FxAiImageSaveV1:
         return {
             "required": {
                 "图片": ("IMAGE",),
-                "图片序号": ("INT", {"default": -1, "min": -1}),
+                "图片名称": ("INT", {"default": -1, "min": -1,
+                                 "tooltip": "填数字序号：-1=时间戳命名，>=0=存为 000.png 等；也接受数字字符串（如条件选择传来的 \"0\"）。"}),
                 "目录": ("STRING", {"default": "sucai"}),
             },
         }
 
-    def run(self, 图片, 图片序号=-1, 目录="sucai"):
+    def run(self, 图片, 图片名称=-1, 目录="sucai"):
         if 图片 is None:
             return (图片, "", "")
 
-        图片序号 = _to_int_index(图片序号)
+        图片名称 = _to_int_index(图片名称)
         save_subdir = (目录 or "sucai").strip() or "sucai"
         target_dir = get_image_dir(save_subdir)
 
-        if 图片序号 < 0:
+        if 图片名称 < 0:
             filename = "fxai_%s.png" % datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         else:
-            filename = "%03d.png" % 图片序号
+            filename = "%03d.png" % 图片名称
 
         save_path = safe_path_join(target_dir, filename)
         if save_path is None:
@@ -106,7 +107,7 @@ class FxAiImageSaveV1:
         # 存完顺手清执行缓存 + 显存池，模型权重不碰、跨轮复用。
         try:
             from fxai_release_resources import release_after_save
-            release_after_save(index=图片序号)
+            release_after_save(index=图片名称)
         except Exception as e:
             print("[凤希AI] 自动清理缓存失败（不影响落盘）：%s: %s" % (type(e).__name__, e))
 
@@ -115,12 +116,12 @@ class FxAiImageSaveV1:
                 # 每轮都登记结果：单图（循环 1 轮）→ /fxai/tasks/result 能拿到下载令牌；
                 # 循环多轮 → 每轮文件名不同、目录里齐全，令牌随轮次更新不影响按目录取全量。
                 fxai_task_store.save_result("image", save_subdir, saved)
-                if 图片序号 >= 0:
+                if 图片名称 >= 0:
                     fxai_task_store.broadcast("scene_saved", {
-                        "scene_index": 图片序号,
-                        "scene_count": 图片序号 + 1,
+                        "scene_index": 图片名称,
+                        "scene_count": 图片名称 + 1,
                         "path": save_path,
-                        "message": "第 %d 张图片已保存" % (图片序号 + 1),
+                        "message": "第 %d 张图片已保存" % (图片名称 + 1),
                     })
             except Exception as e:
                 print("[凤希AI] 图片广播失败：%s" % e)
