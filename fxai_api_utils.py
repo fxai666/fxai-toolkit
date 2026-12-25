@@ -501,11 +501,6 @@ async def list_workflows(request):
                 files.append({"filename": name, "title": name.replace(".json", "")})
     return web.json_response({"workflows": files})
 
-WORKFLOWS_API_DIR = os.path.join(os.path.dirname(__file__), "workflows", "api")
-if not os.path.isdir(WORKFLOWS_API_DIR):
-    try: os.makedirs(WORKFLOWS_API_DIR)
-    except: pass
-
 SYSTEM_WORKFLOWS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "user", "default", "workflows"))
 
 async def list_workflow_dirs(request):
