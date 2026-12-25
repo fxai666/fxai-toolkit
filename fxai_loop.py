@@ -263,9 +263,9 @@ class FxAiForLoopEnd:
                 fallback = skipped[f"initial_value{i}"]
                 if fallback is None:
                     continue
-                outputs[i - 1] = graph.node("FxAiIfElse", boolean=runs.out(0),
-                                            on_true=close.out(i),
-                                            on_false=fallback).out(0)
+                outputs[i - 1] = graph.node("FxAiIfElse", 条件=runs.out(0),
+                                            为真=close.out(i),
+                                            为假=fallback).out(0)
 
         return {
             "result": tuple(outputs),
@@ -517,35 +517,36 @@ class FxAiCompare:
 class FxAiIfElse:
     """条件选择。没选中的那个分支是 lazy 的，不会被求值。
 
-    这一点决定了「循环 0 次」能否优雅处理：被 block 的循环体挂在 on_true 上，
-    boolean 为假时它根本不会被拉起来执行。
+    这一点决定了「循环 0 次」能否优雅处理：被 block 的循环体挂在「为真」上，
+    条件为假时它根本不会被拉起来执行。
     """
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "boolean": ("BOOLEAN", {"default": True}),
-                "on_true": (ANY, {"lazy": True}),
-                "on_false": (ANY, {"lazy": True}),
+                "条件": ("BOOLEAN", {"default": True,
+                                  "tooltip": "为真只取「为真」分支，为假只取「为假」分支；未选中的分支不会执行。"}),
+                "为真": (ANY, {"lazy": True}),
+                "为假": (ANY, {"lazy": True}),
             },
         }
 
     RETURN_TYPES = (ANY,)
-    RETURN_NAMES = ("*",)
+    RETURN_NAMES = ("任意",)
     FUNCTION = "pick"
     CATEGORY = "凤希AI/逻辑"
 
     @classmethod
-    def check_lazy_status(cls, boolean=True, on_true=None, on_false=None):
-        if boolean and on_true is None:
-            return ["on_true"]
-        if not boolean and on_false is None:
-            return ["on_false"]
+    def check_lazy_status(cls, 条件=True, 为真=None, 为假=None):
+        if 条件 and 为真 is None:
+            return ["为真"]
+        if not 条件 and 为假 is None:
+            return ["为假"]
         return []
 
-    def pick(self, boolean=True, on_true=None, on_false=None):
-        return (on_true if boolean else on_false,)
+    def pick(self, 条件=True, 为真=None, 为假=None):
+        return (为真 if 条件 else 为假,)
 
 
 # ---------------------------------------------------------------------------
