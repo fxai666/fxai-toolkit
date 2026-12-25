@@ -486,8 +486,8 @@ function addLine(node, defaultValue, defaultImgStr) {
 
             var picLabel = document.createElement("input");
             picLabel.type = "text";
-            picLabel.value = "<Picture " + (index + 1) + ">";
-            picLabel.title = "双击选中便于复制（对应第 " + (index + 1) + " 张参考图）";
+            picLabel.value = "<image" + (index + 1) + ">";
+            picLabel.title = "双击选中便于复制（对应 image " + (index + 1) + " 参考图）";
             picLabel.style.cssText = "width:100%;height:16px;box-sizing:border-box;margin-top:3px;padding:0 2px;font-size:10px;text-align:center;color:var(--fg-color);background:var(--comfy-input-bg);border:1px solid var(--comfy-menu-border-color);border-radius:3px;";
             picLabel.onclick = function (e) { e.stopPropagation(); };
             picLabel.onmousedown = function (e) { e.stopPropagation(); };
