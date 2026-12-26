@@ -24,13 +24,12 @@ ComfyUI 的循环不是「跳回上一行」，而是节点在执行时返回
   第几轮。循环索引从 base（连续模式 = 开始索引、指定模式 = 0）起步，所以结束节点的
   续跑条件是 `循环索引 + 1 < 上界`（指定模式上界 = 序号个数，连续模式 = 循环次数 +
   开始索引）。开始索引为 0 时，循环索引从 0 起、循环轮数不变。
-- 固定输出必须排在过程值前面：slot0=`flow`、slot1=`index`（对外「实际索引」）、
-  slot2=`循环索引`，slot3..21=`value1..19`。前端动态裁掉未用的过程值槽后，
-  这些固定输出的槽号仍与后端返回元组一一对应，下游拉线取到的值才不会错位。
+- 输出槽位：slot0=`flow`、slot1=`index`（对外「实际索引」）、slot2..20=`value1..19`、
+  slot21=`循环索引`（内部递推位，前端不显示、不对外输出）。
 - `index`（实际索引）输出真实索引：非指定模式 = 开始索引 + 第几轮（与老版一致），
   指定模式 = 指定序号表查到的值。`循环索引` 保持连续，指定模式 0..N-1、
-  连续模式与「实际索引」相同，供结束节点递推 +1，也可供下游拉线引用 ——
-  不能用实际索引递推，否则指定序号时 1,4,5 会被递推成 2,5,6，循环跑偏。
+  连续模式与「实际索引」相同，供结束节点递推 +1；不能用实际索引递推，
+  否则指定序号时 1,4,5 会被递推成 2,5,6，循环跑偏。
 - 循环次数为 0 时，开始节点把每个 value 输出换成 `ExecutionBlocker`，
   循环体（含里面的保存节点）整个不执行，结束节点把初值原样透传出去。
 
@@ -124,10 +123,8 @@ class FxAiForLoopStart:
         }
         return inputs
 
-    # 固定输出在前：slot0=flow、slot1=index（实际索引）、slot2=循环索引（连续递推位，可拉线引用）；
-    # 过程值从 slot3 起连续排列，前端裁槽后固定输出的槽号仍与后端返回元组一致。
-    RETURN_TYPES = ("FLOW_CONTROL", "INT", "INT") + (ANY,) * (MAX_FLOW_NUM - 1)
-    RETURN_NAMES = ("flow", "index", "循环索引") + tuple(f"value{i}" for i in range(1, MAX_FLOW_NUM))
+    RETURN_TYPES = ("FLOW_CONTROL", "INT") + (ANY,) * (MAX_FLOW_NUM - 1) + ("INT",)
+    RETURN_NAMES = ("flow", "index") + tuple(f"value{i}" for i in range(1, MAX_FLOW_NUM)) + ("循环索引",)
     FUNCTION = "for_loop_start"
     CATEGORY = "凤希AI/循环"
 
@@ -148,7 +145,6 @@ class FxAiForLoopStart:
             return tuple(["stub"] + [ExecutionBlocker(None)] * (MAX_FLOW_NUM + 1))
 
         # index 直接输出实际索引：指定模式查表，非指定模式=开始索引+第几轮（老工作流照旧）。
-        # slot2「循环索引」保持连续，给结束节点递推 +1、也可供下游引用，不能被实际索引污染。
         if indices:
             当前序号 = indices[i] if 0 <= i < len(indices) else i
             print(f"[凤希AI] 循环：指定序号 {str(指定序号).strip()}，第 {i + 1}/{len(indices)} 轮 → 场景 {当前序号 + 1}")
@@ -162,8 +158,7 @@ class FxAiForLoopStart:
         graph.node("FxAiWhileLoopStart", condition=count, initial_value0=i, **initial_values)
         outputs = [kwargs.get(f"initial_value{n}", None) for n in range(1, MAX_FLOW_NUM)]
         return {
-            # slot1=实际索引；slot2=循环索引（递推位，可引用）；slot3..=value1..19
-            "result": tuple(["stub", 当前序号, i] + outputs),
+            "result": tuple(["stub", 当前序号] + outputs + [i]),
             "expand": graph.finalize(),
         }
 
@@ -230,9 +225,9 @@ class FxAiForLoopEnd:
         if not indices and not is_link(total) and total <= 0:
             return tuple(ExecutionBlocker(None) for _ in range(MAX_FLOW_NUM - 1))
 
-        # 递推用「循环索引」(slot 2)，不能用 index(slot 1)：index 是对外的实际索引，
+        # 递推用「循环索引」(slot 21)，不能用 index(slot 1)：index 是对外的实际索引，
         # 指定序号时 1,4,5 若拿来 +1 会递推成 2,5,6，越跑越偏。
-        nxt = graph.node("FxAiMathInt", a=[start_id, 2], b=1, operation="add")
+        nxt = graph.node("FxAiMathInt", a=[start_id, 21], b=1, operation="add")
         if indices:
             # 指定模式：循环索引 0..N-1 共 N 轮，上界就是序号个数。
             stop = len(indices)

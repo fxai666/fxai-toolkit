@@ -22,10 +22,11 @@ const ANY = "*";
 
 // offset: 第 0 个动态槽位的数字后缀（for 从 1 数，while 从 0 数）
 // fixedOut: 非动态输出（flow / index），它们不参与裁剪
+// 后端末尾的「循环索引」是内部递推位，前端不显示
 // inLabel / outLabel: 左进右出各自的中文名
 const CFG = {
     FxAiForLoopStart: {
-        offset: 1, max: 19, fixedOut: ["flow", "index", "循环索引"],
+        offset: 1, max: 19, fixedOut: ["flow", "index"],
         inLabel: "初始值", outLabel: "过程值",
         widgetLabels: { total: "循环次数", start_index: "开始索引" },
     },
@@ -47,14 +48,12 @@ const CFG = {
 };
 
 const IN_LABEL = { flow: "循环体", condition: "条件" };
-// index 输出对外显示成「实际索引」，跟输入侧的「指定序号」、slot2 的「循环索引」区分开：
-// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张，一个是连续递推索引位（可拉线引用）。
-// 三个固定输出都在过程值前面，前端裁掉未用过程值后槽号仍与后端返回元组一致。
+// index 输出对外显示成「实际索引」，跟输入侧的「指定序号」区分开
 const OUT_LABEL = { flow: "循环体", index: "实际索引" };
 const OUT_TOOLTIP = {
     index: "实际索引 = 本轮取到的真实索引（基数为 0）。",
-    "循环索引": "连续递推索引：指定模式 0..N-1，连续模式从「开始索引」起；供循环结束节点递推，也可拉线引用。",
 };
+const INTERNAL_OUT = new Set(["循环索引", "轮次"]);
 
 const isDynIn = (s) => s && typeof s.name === "string" && s.name.startsWith("initial_value");
 const isDynOut = (s) => s && typeof s.name === "string" && s.name.startsWith("value");
@@ -104,7 +103,6 @@ function applyLabels(node, cfg) {
         } else if (OUT_LABEL[s.name]) {
             s.label = OUT_LABEL[s.name];
         }
-        // slot2 的 name 本身就是中文显示名「循环索引」，按 name 或 label 都能挂上提示
         const tip = OUT_TOOLTIP[s.name] || OUT_TOOLTIP[s.label];
         if (tip) {
             s.tooltip = tip;
@@ -155,9 +153,14 @@ function sync(node, cfg) {
     }
 
     // ---- 输出（跟着输入数量走）----
-    // flow / index / 循环索引 三个固定输出由后端排在 slot0..2，不参与裁剪；
-    // 只收发 value* 动态槽（从 slot3 起），前端槽号与后端返回元组始终一一对应。
     const wantOut = cfg.fixedOut.length + want;
+
+    for (let i = node.outputs.length - 1; i >= 0; i--) {
+        const s = node.outputs[i];
+        if (s && INTERNAL_OUT.has(s.name) && !outConnected(node, i)) {
+            node.removeOutput(i);
+        }
+    }
 
     let dynOut = node.outputs.filter(isDynOut);
     for (let k = dynOut.length - 1; k >= want; k--) {

@@ -128,6 +128,41 @@ def _prepare_image(image, width, height, crop):
     return img
 
 
+def _tone_similarity(first, tail):
+    a = first[:1, ..., :3].to(torch.float32)
+    b = tail[:1, ..., :3].to(torch.float32)
+    la = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+    lb = 0.299 * b[..., 0] + 0.587 * b[..., 1] + 0.114 * b[..., 2]
+    h, w = la.shape[1], la.shape[2]
+    scale = 128.0 / max(h, w)
+    th, tw = max(1, round(h * scale)), max(1, round(w * scale))
+    sa = torch.nn.functional.interpolate(la[None], (th, tw), mode="area")[0, 0]
+    sb = torch.nn.functional.interpolate(lb[None], (th, tw), mode="area")[0, 0]
+    va = (sa - sa.mean()).reshape(-1)
+    vb = (sb - sb.mean()).reshape(-1)
+    denom = va.norm() * vb.norm()
+    if denom < 1e-6:
+        return 0.0
+    return float((va * vb).sum() / denom)
+
+
+def _match_first_to_tail(first, tail):
+    if _tone_similarity(first, tail) <= 0.9:
+        return first
+    a = first.to(torch.float32)
+    b = tail.to(torch.float32)
+    la = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+    lb = 0.299 * b[..., 0] + 0.587 * b[..., 1] + 0.114 * b[..., 2]
+    ma, mb = la.mean(), lb.mean()
+    sa = (la - ma).square().mean().sqrt()
+    sb = (lb - mb).square().mean().sqrt()
+    gain = 1.0 + ((sb / sa.clamp_min(1e-4)).clamp(0.8, 1.25) - 1.0) * 0.5
+    delta = (mb - ma).clamp(-0.16, 0.16) * 0.5
+    if abs(delta) < 1.0 / 255.0 and abs(gain - 1.0) < 0.02:
+        return first
+    return ((a - ma) * gain + ma + delta).clamp_(0.0, 1.0).to(first.dtype)
+
+
 def adapt_canvas(width, height):
     """参考视频的画布适配：768 短边 + 768*1344 面积上限，每轴取整到 32。
 
@@ -297,15 +332,19 @@ class FxAiMiniMaxImageToVideoV2:
         # ref_images（<Picture N> 图片引用）完全不动 —— 首帧/尾帧/参考图的取值规则不变，
         # 续帧只做 keyframes 几何锚定，不占 Picture 序号。
         frame0_pos = None
-        if 首帧图片 is not None:
-            src = 首帧图片[:1, ..., :3]
-            img = _prepare_image(首帧图片, 宽度, 高度, "disabled")
+        first = 首帧图片[:1, ..., :3] if 首帧图片 is not None else None
+        tail = 尾帧图片[:1, ..., :3] if 尾帧图片 is not None else None
+        if first is not None and tail is not None:
+            first = _match_first_to_tail(first, tail)
+        if first is not None:
+            src = first
+            img = _prepare_image(first, 宽度, 高度, "disabled")
             frame0_pos = len(keyframes)
             keyframes.append({"resolved_frame_index": 0, "image": img, "image_src": src, "crop": "disabled"})
             ref_images.append(img)
-        if 尾帧图片 is not None:
-            src = 尾帧图片[:1, ..., :3]
-            img = _prepare_image(尾帧图片, 宽度, 高度, "center")
+        if tail is not None:
+            src = tail
+            img = _prepare_image(tail, 宽度, 高度, "center")
             keyframes.append({"resolved_frame_index": frame_count - 1, "image": img, "image_src": src, "crop": "center"})
             ref_images.append(img)
         # 场景续接：判断只在写端（上一段勾了「场景续接」才留下 <续接段序号>.pt）。
