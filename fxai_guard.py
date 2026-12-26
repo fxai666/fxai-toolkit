@@ -574,7 +574,7 @@ def preflight(reason="提交前", min_free_gb=None, q=None):
 
 _VIDEO_CLASS_HINTS = (
     # 视频类工作流独有节点（图片/写歌/人声分离都不含）——用于在没有 kind 标记时判类
-    "FxAiMiniMaxImageToVideo", "FxAiMiniMaxVideoSave", "FxAiVideoManager",
+    "FxAiMiniMaxImageToVideo", "FxAiMiniMaxVideoSaveV2", "FxAiVideoManager",
     "LTXVConcatAVLatent", "RelayVSRConditioning", "VSRDecode",
 )
 _VIDEO_KINDS = {

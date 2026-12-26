@@ -146,7 +146,6 @@ NODE_REGISTRY = [
     # 视频类
     ("FxAiMiniMaxImageToVideoV2","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax图生视频V2"),
     ("FxAiMiniMaxResampleCond","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax二采正向条件"),
-    ("FxAiMiniMaxVideoSave",   "fxai_minimax_video_save",        "凤希AI - MiniMax视频保存"),
     ("FxAiMiniMaxVideoSaveV2", "fxai_minimax_video_save_v2",     "凤希AI - MiniMax视频保存V2"),
     ("FxAiVideoSaveV1",         "fxai_video_save",              "凤希AI - 视频保存V1"),
     ("FxAiH3MultiGPU",        "fxai_multigpu.node",             "凤希AI - H3 多卡并行"),
