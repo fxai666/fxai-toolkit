@@ -270,7 +270,7 @@ class FxAiVideoMerger:
                 "名称前缀": ("STRING", {"default": "fxai"}),
             },
             "optional": {
-			    "刷新标记": ("INT", {"forceInput": True}),
+			    "刷新标记": ("*", {"forceInput": True}),
                 "音频": ("AUDIO",),
             }
         }
