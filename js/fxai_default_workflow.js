@@ -42,8 +42,8 @@ const EXACT_NODES = { "凤希AI使用帮助": 3 };
 
 const WINDOW_MS = 20000;
 const POLL_MS = 400;
-const GUARD_MS = 800;                   // 运行期守护轮询间隔
-const BLANK_GRACE_MS = 1200;            // 空白画布持续多久才判定「标签栏全关了」
+const GUARD_MS = 200;                   // 运行期守护轮询间隔（兜底）
+const BLANK_GRACE_MS = 300;             // 空白画布持续多久才判定「标签栏全关了」（兜底）
 const RECHECK_MS = [600, 1600, 3200];   // 画完之后的复核时点（防前端会话恢复把旧画布盖回来）
 
 function log(...a) {
@@ -156,6 +156,26 @@ app.registerExtension({
         let finished = false;
         let done = false;      // 已成功把目标工作流画到前台
         let rechecks = 0;
+        let closeHooked = false;
+
+        // 关掉最后一个标签时 ComfyUI 会新建空白替换页；直接把这次关闭的结果
+        // 换成启动页，不等轮询，用户不会看到空白画布一闪。
+        const hookClose = (store) => {
+            if (closeHooked || typeof store.closeWorkflow !== "function") return;
+            closeHooked = true;
+            const origClose = store.closeWorkflow.bind(store);
+            try {
+                store.closeWorkflow = async (...args) => {
+                    const result = await origClose(...args);
+                    // 等本次 close 流程收尾后立即补上启动页
+                    setTimeout(() => { guardTick(true).catch((e) => log(e)); }, 0);
+                    return result;
+                };
+                log("已挂接标签关闭守护");
+            } catch (e) {
+                log("挂接关闭守护失败，改由轮询兜底：", e);
+            }
+        };
 
         const tick = async () => {
             if (finished || Date.now() - started > WINDOW_MS) {
@@ -164,6 +184,7 @@ app.registerExtension({
             }
             const store = app.extensionManager?.workflow;
             if (!store) return;
+            hookClose(store);
 
             const open = store.openWorkflows || [];
             const cur = store.activeWorkflow;
@@ -237,11 +258,12 @@ app.registerExtension({
         // 此时自动拉回启动页。另开空白工作流时启动页标签仍在（open.length > 1），不打断。
         let blankSince = 0;
         let guarding = false;
-        const guardTick = async () => {
+        const guardTick = async (immediate = false) => {
             if (!done && !finished) return;      // 启动流程还在跑，交给 tick
             if (guarding) return;
             const store = app.extensionManager?.workflow;
             if (!store) return;
+            hookClose(store);
 
             const open = store.openWorkflows || [];
             const cur = store.activeWorkflow;
@@ -250,9 +272,11 @@ app.registerExtension({
                 || (open.length === 1 && !!cur?.isTemporary && nodeCount === 0);
             if (!blank) { blankSince = 0; return; }
 
-            const now = Date.now();
-            if (!blankSince) { blankSince = now; return; }
-            if (now - blankSince < BLANK_GRACE_MS) return;
+            if (!immediate) {
+                const now = Date.now();
+                if (!blankSince) { blankSince = now; return; }
+                if (now - blankSince < BLANK_GRACE_MS) return;
+            }
             blankSince = 0;
 
             guarding = true;
