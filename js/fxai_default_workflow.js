@@ -19,6 +19,11 @@
 //      旧草稿恢复时"标签名对、画布是上次那条"仍可能蒙混；启动页只有
 //      FxAiBrandNotice + FxAiHelpGuide + FxAiExperienceShare 三个节点 + 精确节点数校验，认错概率归零；
 //      即使被串写，坏掉的也只是可再生的展示页。
+//   🔴 标签栏全关后的守护：ComfyUI 关掉最后一个标签时会新建一张 0 节点的空白临时
+//      工作流（loadBlankAsReplacement）。原逻辑有两个门槛导致这种情况拉不起启动页：
+//      ① `nodeCount === 0` 直接 return；② 只在启动 20 秒窗口轮询一次，之后定时器清除。
+//      现在启动阶段不再卡 0 节点，并常驻一个低频守护：检测到标签栏只剩空白临时页
+//      就自动回到启动页。用户另开空白工作流时启动页标签仍在（open.length > 1），不打断。
 //   ⚠️ 左侧工作流侧边栏不自动展开。
 import { app } from "../../scripts/app.js";
 
@@ -37,6 +42,8 @@ const EXACT_NODES = { "凤希AI使用帮助": 3 };
 
 const WINDOW_MS = 20000;
 const POLL_MS = 400;
+const GUARD_MS = 800;                   // 运行期守护轮询间隔
+const BLANK_GRACE_MS = 1200;            // 空白画布持续多久才判定「标签栏全关了」
 const RECHECK_MS = [600, 1600, 3200];   // 画完之后的复核时点（防前端会话恢复把旧画布盖回来）
 
 function log(...a) {
@@ -160,12 +167,9 @@ app.registerExtension({
 
             const open = store.openWorkflows || [];
             const cur = store.activeWorkflow;
-
-            if (!cur || open.length === 0) return;      // 还在初始化
-            const nodeCount = app.graph?._nodes?.length || 0;
-            if (nodeCount === 0) return;                // 画布还没建好
-
             const targetName = TARGETS[0];
+            // 不卡 cur/open 非空、也不卡画布已有节点：标签栏全关后 ComfyUI 回落到
+            // 0 节点的空白临时工作流，旧门槛会让启动页永远拉不起来。
 
             let found = TARGETS.map((n) => findWorkflow(store, n)).filter(Boolean);
             if (found.length === 0) {
@@ -228,6 +232,57 @@ app.registerExtension({
             try { await tick(); } catch (e) { log(e); }
             if (finished) clearInterval(timer);
         }, POLL_MS);
+
+        // 运行期守护：标签栏全关后 ComfyUI 会新建一张 0 节点的空白临时工作流，
+        // 此时自动拉回启动页。另开空白工作流时启动页标签仍在（open.length > 1），不打断。
+        let blankSince = 0;
+        let guarding = false;
+        const guardTick = async () => {
+            if (!done && !finished) return;      // 启动流程还在跑，交给 tick
+            if (guarding) return;
+            const store = app.extensionManager?.workflow;
+            if (!store) return;
+
+            const open = store.openWorkflows || [];
+            const cur = store.activeWorkflow;
+            const nodeCount = app.graph?._nodes?.length || 0;
+            const blank = open.length === 0
+                || (open.length === 1 && !!cur?.isTemporary && nodeCount === 0);
+            if (!blank) { blankSince = 0; return; }
+
+            const now = Date.now();
+            if (!blankSince) { blankSince = now; return; }
+            if (now - blankSince < BLANK_GRACE_MS) return;
+            blankSince = 0;
+
+            guarding = true;
+            try {
+                let target = findWorkflow(store, TARGETS[0]);
+                if (!target) {
+                    try { await store.loadWorkflows(); } catch (e) {}
+                    target = findWorkflow(store, TARGETS[0]);
+                }
+                if (!target) return;
+                if (!target.isLoaded) {
+                    try { await target.load(); } catch (e) {}
+                }
+                if (!isTarget(store, cur)) {
+                    try { await store.openWorkflow(target); } catch (e) {}
+                }
+                log("标签栏已清空，自动回到启动页 →", target.path);
+                await renderWorkflow(target, TARGETS[0]);
+                if (cur && cur !== target && cur.isTemporary) {
+                    try { await store.closeWorkflow(cur); } catch (e) {}
+                }
+            } catch (e) {
+                log("空白标签守护失败（不影响使用）：", e);
+            } finally {
+                guarding = false;
+            }
+        };
+        setInterval(async () => {
+            try { await guardTick(); } catch (e) { log(e); }
+        }, GUARD_MS);
 
         window.__fxaiDefaultWorkflowDone = () => done;
     },
