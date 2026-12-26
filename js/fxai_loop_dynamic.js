@@ -47,10 +47,13 @@ const CFG = {
 };
 
 const IN_LABEL = { flow: "循环体", condition: "条件" };
-// index 输出对外显示成「当前索引」，跟输入侧的「指定序号」区分开：
-// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张。两者各写各的提示。
-const OUT_LABEL = { flow: "循环体", index: "当前索引" };
-const OUT_TOOLTIP = { index: "当前索引 = 本轮取到的真实索引（基数为 0）。" };
+// index 输出对外显示成「实际索引」，跟输入侧的「指定序号」、末尾的「循环索引」区分开：
+// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张，一个是给结束节点递推用的连续索引位。
+const OUT_LABEL = { flow: "循环体", index: "实际索引" };
+const OUT_TOOLTIP = {
+    index: "实际索引 = 本轮取到的真实索引（基数为 0）。",
+    "循环索引": "供循环结束节点递推用的连续索引：指定模式 0..N-1，连续模式从「开始索引」起；一般不用手动接线。",
+};
 
 const isDynIn = (s) => s && typeof s.name === "string" && s.name.startsWith("initial_value");
 const isDynOut = (s) => s && typeof s.name === "string" && s.name.startsWith("value");
@@ -99,9 +102,11 @@ function applyLabels(node, cfg) {
             s.label = cfg.outLabel + ++n;
         } else if (OUT_LABEL[s.name]) {
             s.label = OUT_LABEL[s.name];
-            if (OUT_TOOLTIP[s.name]) {
-                s.tooltip = OUT_TOOLTIP[s.name];
-            }
+        }
+        // slot21 的 name 本身就是中文显示名「循环索引」，按 name 或 label 都能挂上提示
+        const tip = OUT_TOOLTIP[s.name] || OUT_TOOLTIP[s.label];
+        if (tip) {
+            s.tooltip = tip;
         }
     }
     for (const w of node.widgets || []) {
