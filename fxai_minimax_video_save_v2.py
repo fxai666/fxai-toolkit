@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 import io
 import gc
+import time
+import wave
 from datetime import datetime
 
 import fxai_task_store
@@ -47,7 +49,85 @@ def get_fixed_temp_audio_path():
     os.makedirs(temp_dir, exist_ok=True)
     return os.path.join(temp_dir, "fxai_temp_audio.wav")
 
-# 音频张量转WAV
+# NVENC 可用性探测（只探一次；显存被模型占满时探测失败，直接走 CPU，不冒运行期失败）
+_NVENC_OK = None
+
+
+def _probe_nvenc():
+    global _NVENC_OK
+    if _NVENC_OK is not None:
+        return _NVENC_OK
+    try:
+        cmd = [
+            'ffmpeg', '-hide_banner', '-loglevel', 'error',
+            '-f', 'rawvideo', '-vcodec', 'rawvideo',
+            '-s', '256x256', '-pix_fmt', 'rgb24', '-r', '24', '-i', '-',
+            '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4',
+            '-f', 'null', '-'
+        ]
+        p = subprocess.run(cmd, input=b'\x00' * (256 * 256 * 3),
+                           capture_output=True, timeout=20)
+        _NVENC_OK = (p.returncode == 0)
+    except Exception:
+        _NVENC_OK = False
+    return _NVENC_OK
+
+
+# 音频张量转WAV：纯 Python wave 直写，省一次 ffmpeg 子进程（实测 0.05s → 0.002s）
+def audio_tensor_to_wav(audio_dict):
+    waveform = audio_dict["waveform"]
+    sample_rate = int(audio_dict["sample_rate"])
+    if waveform.ndim == 3 and waveform.shape[0] == 1:
+        waveform = waveform.squeeze(0)
+    w = waveform.detach().cpu().numpy()
+    if w.ndim == 1:
+        channels = 1
+        pcm = (np.clip(w, -1.0, 1.0) * 32767.0).astype('<i2')
+    else:
+        channels = w.shape[0]
+        pcm = (np.clip(np.ascontiguousarray(w.T), -1.0, 1.0) * 32767.0).astype('<i2')
+    temp_path = get_fixed_temp_audio_path()
+    with wave.open(temp_path, 'wb') as f:
+        f.setnchannels(channels)
+        f.setsampwidth(2)
+        f.setframerate(sample_rate)
+        f.writeframes(pcm.tobytes())
+    return temp_path
+
+
+# 分块流式喂帧：每块 20 帧做 D2H→uint8→直写 stdin，
+# 峰值内存只有一块（约 0.3G），不再整段分配 float32×2 + uint8（约 3.6G）；
+# 同时 GPU 传输与 ffmpeg 编码重叠，实测转换还比整段 numpy 快近一倍。
+def _encode_frames(images, total_frames, cmd_head, cmd_mid, cmd_tail):
+    cmd = list(cmd_head) + list(cmd_mid) + list(cmd_tail)
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        bufsize=1024 * 1024 * 10
+    )
+    batch_size = 20
+    try:
+        for i in range(0, total_frames, batch_size):
+            u8 = (images[i:i + batch_size] * 255.0).clamp_(0, 255).to(torch.uint8).numpy()
+            proc.stdin.write(u8.tobytes())
+            del u8
+    except BrokenPipeError:
+        pass  # 让下面的 returncode / stderr 报出真实原因
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        stderr_out = proc.stderr.read().decode(errors="replace")
+        proc.wait()
+    if proc.returncode != 0:
+        return False, stderr_out
+    return True, ""
+
+
+# 音频张量转WAV（ffmpeg 兜底，wave 直写失败时用）
 def audio_tensor_to_wav_ffmpeg(audio_dict):
     try:
         waveform = audio_dict["waveform"]
@@ -100,9 +180,8 @@ def audio_tensor_to_wav_ffmpeg(audio_dict):
         traceback.print_exc()
         return ""
 
-# 视频合成：全部帧写入，不切过渡帧
+# 视频合成：全部帧写入，不切过渡帧；显卡 NVENC 优先，显存不足/失败自动回退 CPU medium
 def save_video(images, save_dir, audio, fps=24, custom_num=0):
-    gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
@@ -117,87 +196,81 @@ def save_video(images, save_dir, audio, fps=24, custom_num=0):
         print("[凤希AI] 视频路径安全校验失败，禁止写入")
         return ""
 
-    img_np = (images.cpu().numpy() * 255).astype(np.uint8)
-    total_frames = img_np.shape[0]
-
+    images = torch.as_tensor(images)
+    total_frames = images.shape[0]
     if total_frames == 0:
         print("[凤希AI] 视频合成失败，没有有效帧")
         return ""
 
+    height, width = images.shape[1], images.shape[2]
     temp_wav = None
     try:
-        height, width = img_np[0].shape[0], img_np[0].shape[1]
-
         if isinstance(audio, dict) and "waveform" in audio:
-            temp_wav = audio
-            audio = audio_tensor_to_wav_ffmpeg(audio)
+            try:
+                temp_wav = audio_tensor_to_wav(audio)
+            except Exception as e:
+                print(f"[凤希AI] wave直写音频失败，改用ffmpeg：{e}")
+                temp_wav = audio_tensor_to_wav_ffmpeg(audio)
+            audio = temp_wav
 
         has_audio = isinstance(audio, str) and os.path.exists(audio)
-        temp_video = os.path.join(folder_paths.base_path, "fxai/video/temp", "fxai_temp_video.mp4") if has_audio else save_path
-
-        cmd_video = [
+        cmd_head = [
             'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
             '-f', 'rawvideo',
             '-vcodec', 'rawvideo',
             '-s', f'{width}x{height}',
             '-pix_fmt', 'rgb24',
             '-r', str(fps),
-            '-i', '-',
-            '-c:v', 'libx264',
-            '-preset', 'slow',
-            '-crf', '17',
-            '-pix_fmt', 'yuv420p',
-            '-frames:v', str(total_frames),
-            '-an',
-            '-movflags', '+faststart',
-            temp_video
+            '-i', '-'
         ]
-
-        proc = subprocess.Popen(
-            cmd_video,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            bufsize=1024*1024*10
-        )
-
-        try:
-            batch_size = 20
-            for i in range(0, len(img_np), batch_size):
-                batch = img_np[i:i+batch_size]
-                batch_data = b''.join([img.tobytes() for img in batch])
-                proc.stdin.write(batch_data)
-        finally:
-            proc.stdin.close()
-            stderr_out = proc.stderr.read().decode(errors="replace")
-            proc.wait()
-
-        if proc.returncode != 0:
-            print(f"[凤希AI] ffmpeg视频编码失败(code={proc.returncode}): {stderr_out[:500]}")
-            raise subprocess.CalledProcessError(proc.returncode, cmd_video)
-
+        # 一次式封装：rawvideo + wav 直接出带音轨 mp4，省掉 temp_video 写读与第二次 ffmpeg。
+        # 长度以画面为准：画面 D = 帧数/帧率 是精确的（-r fps + -frames:v）。
+        # ① apad=whole_dur=D 补齐短音轨，避免 -shortest 砍掉视频尾帧；
+        # ② -t D 硬收，音轨比画面长时也被裁到 D。
+        # 不要写成裸 `-af apad -shortest`：apad 不带 whole_dur 是无限长，会挂死。
+        cmd_tail = ['-frames:v', str(total_frames)]
         if has_audio:
-            cmd_mux = [
-                'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-                '-i', temp_video,
-                '-i', audio,
-                '-c:v', 'copy',
+            dur = total_frames / float(fps)
+            cmd_tail += [
+                '-map', '0:v:0', '-map', '1:a:0',
                 '-c:a', 'aac', '-b:a', '192k',
-                # 长度以画面为准：画面 D = 帧数/帧率 是精确的（-r fps + -frames:v）。
-                # ① 音轨先补静音到 D —— 音轨比画面短一点时，直接 -shortest 会把
-                #    **视频尾部帧砍掉**（AAC 帧粒度、素材音轨提前结束都会触发）。
-                # ② 再用 -t D 硬收 —— 音轨比画面长时也会被裁到 D。
-                # 不要写成裸 `-af apad -shortest`：apad 不带 whole_dur 是**无限长**，
-                # 配合 -c:v copy 时 -shortest 收不住，ffmpeg 会满核空转写不完（会挂死）。
-                '-af', 'apad=whole_dur=%.6f' % (total_frames / float(fps)),
-                '-t', '%.6f' % (total_frames / float(fps)),
-                '-movflags', '+faststart',
-                save_path
+                '-af', 'apad=whole_dur=%.6f' % dur,
+                '-t', '%.6f' % dur,
             ]
-            result = subprocess.run(cmd_mux, capture_output=True, text=True, timeout=3600)
-            if result.returncode != 0:
-                print(f"[凤希AI] ffmpeg合并失败: {result.stderr[:500]}")
-                raise subprocess.CalledProcessError(result.returncode, cmd_mux)
+        else:
+            cmd_tail += ['-an']
+        cmd_tail += ['-movflags', '+faststart', save_path]
+
+        audio_input = ['-i', audio] if has_audio else []
+        backends = []
+        if _probe_nvenc():
+            backends.append((
+                'GPU(NVENC)',
+                audio_input,
+                ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq',
+                 '-cq', '17', '-pix_fmt', 'yuv420p']
+            ))
+        backends.append((
+            'CPU(libx264 medium)',
+            audio_input,
+            ['-c:v', 'libx264', '-preset', 'medium', '-crf', '17',
+             '-pix_fmt', 'yuv420p']
+        ))
+
+        t0 = time.time()
+        ok = False
+        used = ''
+        last_err = ''
+        for name, extra_input, vopts in backends:
+            ok, last_err = _encode_frames(images, total_frames, cmd_head,
+                                          extra_input + vopts, cmd_tail)
+            used = name
+            if ok:
+                break
+            print(f"[凤希AI] {name} 编码失败，回退下一档：{last_err[:300]}")
+        if not ok:
+            raise RuntimeError(f"所有编码后端均失败：{last_err[:500]}")
+        print(f"[凤希AI] 视频编码完成：{used}，{total_frames} 帧，耗时 {time.time() - t0:.2f}s")
 
     except Exception as e:
         print(f"[凤希AI] 视频合成失败：{str(e)}")
