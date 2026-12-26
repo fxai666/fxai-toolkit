@@ -200,3 +200,24 @@ class FxAiLoraLoader:
 
         final_prompt = f'{base_prompt}\n' + ",".join(lora_tag_lines)
         return (model, clip, final_prompt)
+
+# ---------------------------------------------------------------------------
+# 资源名（从 fxai_loop.py 按职责拆出）
+# ---------------------------------------------------------------------------
+ANY = "*"
+
+class FxAiLoraNames:
+    """LoRA 文件名选择器。输出字符串，接给 LoRA 加载节点的名字输入。"""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"lora_name": (folder_paths.get_filename_list("loras"), {})}}
+
+    RETURN_TYPES = (ANY,)
+    RETURN_NAMES = ("lora_name",)
+    FUNCTION = "pick"
+    CATEGORY = "凤希AI/资源"
+
+    def pick(self, lora_name):
+        return (lora_name,)
+

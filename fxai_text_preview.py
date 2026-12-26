@@ -34,3 +34,7 @@ class FxAiTextPreview:
                     value = "source exists, but could not be serialized."
         torch.set_printoptions()
         return {"ui": {"text": (value,)}}
+
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        return float("nan")

@@ -306,3 +306,53 @@ class FxAiReleaseResources:
             print(f"[凤希AI] 释放出错：{str(e)}")
 
         return ()
+
+
+# ---------------------------------------------------------------------------
+# 清理透传节点（从 fxai_loop.py 按职责拆出）
+# ---------------------------------------------------------------------------
+ANY = "*"
+
+class _CleanPassThrough:
+    """清理节点的共用骨架：拿一个值、清一遍、原样透传。子类只实现 clean()。
+
+    anything 不是拿来用的，是用来定执行顺序的 —— 接了上一环的输出，
+    这个节点才会等上游跑完再清。
+    """
+
+    RETURN_TYPES = (ANY,)
+    RETURN_NAMES = ("output",)
+    FUNCTION = "clean"
+    CATEGORY = "凤希AI/清理"
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "anything": (ANY, {"tooltip": "接上一环的输出，本节点只负责清理，不动数据。"}),
+            },
+        }
+
+    def clean(self, anything):
+        raise NotImplementedError
+
+
+class FxAiCleanGpu(_CleanPassThrough):
+    """清显存：卸载所有模型 + 清 ComfyUI 的显存缓存，值原样透传。"""
+
+    def clean(self, anything):
+        release_resources(unload_models=True, empty_cuda=True)
+        return (anything,)
+
+
+class FxAiClearCache(_CleanPassThrough):
+    """清缓存：只做一次垃圾回收，值原样透传。
+
+    不碰 ComfyUI 的执行缓存，也不卸模型 —— 前者会让下游整条重跑（不是省内存，
+    是白干一遍），后者会把下一轮要用的权重重新搬回显存。
+    """
+
+    def clean(self, anything):
+        gc.collect()
+        return (anything,)

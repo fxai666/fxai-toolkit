@@ -25,7 +25,7 @@ const ANY = "*";
 // inLabel / outLabel: 左进右出各自的中文名
 const CFG = {
     FxAiForLoopStart: {
-        offset: 1, max: 19, fixedOut: ["flow", "index"],
+        offset: 1, max: 19, fixedOut: ["flow", "index", "循环索引"],
         inLabel: "初始值", outLabel: "过程值",
         widgetLabels: { total: "循环次数", start_index: "开始索引" },
     },
@@ -47,12 +47,13 @@ const CFG = {
 };
 
 const IN_LABEL = { flow: "循环体", condition: "条件" };
-// index 输出对外显示成「实际索引」，跟输入侧的「指定序号」、末尾的「循环索引」区分开：
-// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张，一个是给结束节点递推用的连续索引位。
+// index 输出对外显示成「实际索引」，跟输入侧的「指定序号」、slot2 的「循环索引」区分开：
+// 一个是本轮取到的真实索引，一个是用户手填的要生成哪几张，一个是连续递推索引位（可拉线引用）。
+// 三个固定输出都在过程值前面，前端裁掉未用过程值后槽号仍与后端返回元组一致。
 const OUT_LABEL = { flow: "循环体", index: "实际索引" };
 const OUT_TOOLTIP = {
     index: "实际索引 = 本轮取到的真实索引（基数为 0）。",
-    "循环索引": "供循环结束节点递推用的连续索引：指定模式 0..N-1，连续模式从「开始索引」起；一般不用手动接线。",
+    "循环索引": "连续递推索引：指定模式 0..N-1，连续模式从「开始索引」起；供循环结束节点递推，也可拉线引用。",
 };
 
 const isDynIn = (s) => s && typeof s.name === "string" && s.name.startsWith("initial_value");
@@ -103,7 +104,7 @@ function applyLabels(node, cfg) {
         } else if (OUT_LABEL[s.name]) {
             s.label = OUT_LABEL[s.name];
         }
-        // slot21 的 name 本身就是中文显示名「循环索引」，按 name 或 label 都能挂上提示
+        // slot2 的 name 本身就是中文显示名「循环索引」，按 name 或 label 都能挂上提示
         const tip = OUT_TOOLTIP[s.name] || OUT_TOOLTIP[s.label];
         if (tip) {
             s.tooltip = tip;
@@ -154,6 +155,8 @@ function sync(node, cfg) {
     }
 
     // ---- 输出（跟着输入数量走）----
+    // flow / index / 循环索引 三个固定输出由后端排在 slot0..2，不参与裁剪；
+    // 只收发 value* 动态槽（从 slot3 起），前端槽号与后端返回元组始终一一对应。
     const wantOut = cfg.fixedOut.length + want;
 
     let dynOut = node.outputs.filter(isDynOut);
