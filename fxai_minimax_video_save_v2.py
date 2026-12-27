@@ -224,11 +224,14 @@ def save_video(images, save_dir, audio, fps=24, custom_num=0):
             '-i', '-'
         ]
         # 一次式封装：rawvideo + wav 直接出带音轨 mp4，省掉 temp_video 写读与第二次 ffmpeg。
-        # 长度以画面为准：画面 D = 帧数/帧率 是精确的（-r fps + -frames:v）。
+        # 帧数由 stdin 精确喂 total_frames 帧后 EOF 决定，不要加 -frames:v：
+        # Linux ffmpeg 4.4 上 -frames:v 达到上限会提前结束输出，音频滤镜队列里
+        # 未编码的帧被直接丢弃，音轨只剩前面一截（实测每段短 0.4~2.8s 不等）。
+        # 长度以画面为准：画面 D = 帧数/帧率 是精确的（-r fps + stdin EOF）。
         # ① apad=whole_dur=D 补齐短音轨，避免 -shortest 砍掉视频尾帧；
         # ② -t D 硬收，音轨比画面长时也被裁到 D。
         # 不要写成裸 `-af apad -shortest`：apad 不带 whole_dur 是无限长，会挂死。
-        cmd_tail = ['-frames:v', str(total_frames)]
+        cmd_tail = []
         if has_audio:
             dur = total_frames / float(fps)
             cmd_tail += [
