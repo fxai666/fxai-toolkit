@@ -15,7 +15,6 @@
 import datetime
 
 from fxai_video_utils import (
-    H3_FPS,
     align_down_h3,
     align_down_ltx,
     build_frame_segments,
@@ -44,11 +43,10 @@ def _step_detail(avg_dur, fps, model, step):
     """
     name = str(model or "").strip().lower()
     if name in ("minimax", "minimax h3", "h3"):
-        raw_h3 = round_half_up(avg_dur * H3_FPS)
-        h3 = align_down_h3(raw_h3)
-        return (f"  换算：{avg_dur:.2f} 秒 × H3 {H3_FPS}fps = {raw_h3} 帧"
-                f" → 17k+5 对齐 {h3} 帧 → 回源 {format_fps(fps)}fps 得 {step} 帧/段"
-                f"（{step / fps:.3f} 秒）")
+        raw = round_half_up(avg_dur * fps)
+        return (f"  换算：{avg_dur:.2f} 秒 × {format_fps(fps)}fps = {raw} 帧"
+                f" → 17k+5 向下对齐 {step} 帧/段（生成 {step} 帧，保存按 {format_fps(fps)}fps"
+                f" → {step / fps:.3f} 秒）")
     if name == "ltx":
         raw = round_half_up(avg_dur * fps)
         return (f"  换算：{avg_dur:.2f} 秒 × {format_fps(fps)}fps = {raw} 帧"
@@ -101,7 +99,7 @@ class FxAiVideoSegmenterV1:
                     "tooltip": "只决定段长怎么对齐到帧，不管末段合并。\n"
                                "标准    平均分段时长 × 帧率，四舍五入到帧，段与段首尾相接。\n"
                                "LTX     向下对齐到 8k+1（LTX latent 步长 8）。\n"
-                               "MiniMax 按 H3 固定 24fps 折算成 17k+5，再换回源视频帧数。\n"
+                               "MiniMax 直接把源视频帧数向下对齐到 17k+5，生成与保存按同一帧数一一对应。\n"
                                "都落在帧号上，循环切完不漏帧、不重复。"}),
             },
             # 新加的旋钮一律放 optional：只带已有字段的旧 prompt 也能直接跑，

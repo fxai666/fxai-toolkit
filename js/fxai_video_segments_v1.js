@@ -25,7 +25,6 @@ import { api } from "../../scripts/api.js";
 const TARGET_CLASS = "FxAiVideoSegmenterV1";
 const DEFAULT_WIDTH = 900;
 const DEFAULT_HEIGHT = 740;
-const H3_FPS = 24;
 
 // 画布只画时间轴（刻度 + 分段条 + 标记 + 播放头）和读数，
 // 画面交给下面的真视频框——点时间轴任意位置，视频就跳过去。
@@ -154,10 +153,7 @@ function alignDownLtx(frames) {
 
 function segmentFrames(avgDur, fps, model) {
     const name = String(model || "").trim().toLowerCase();
-    if (name === "minimax") {
-        const h3 = alignDownH3(Math.round(avgDur * H3_FPS));
-        return Math.max(1, Math.round((h3 / H3_FPS) * fps));
-    }
+    if (name === "minimax") return Math.max(5, alignDownH3(Math.round(avgDur * fps)));
     if (name === "ltx") return Math.max(1, alignDownLtx(Math.round(avgDur * fps)));
     return Math.max(1, Math.round(avgDur * fps));
 }
@@ -427,10 +423,8 @@ function buildEditor(node) {
         let detail = "";
 
         if (name === "minimax") {
-            const h3 = alignDownH3(Math.round(avgDur * H3_FPS));
-            detail = `按 H3 固定 ${H3_FPS}fps 折算 ${Math.round(avgDur * H3_FPS)} 帧`
-                + ` → 17k+5 对齐 ${h3} 帧(H3)`
-                + ` → 回源 ${rate.toFixed(3)}fps 得 ${step} 帧/段`;
+            detail = `${avgDur.toFixed(2)} 秒 × ${rate.toFixed(3)}fps = ${raw} 帧`
+                + ` → 17k+5 向下对齐 ${step} 帧/段（生成 ${step} 帧，保存按 ${rate.toFixed(3)}fps → ${(step / rate).toFixed(3)} 秒）`;
         } else if (name === "ltx") {
             detail = `${avgDur.toFixed(2)} 秒 × ${rate.toFixed(3)}fps = ${raw} 帧`
                 + ` → 8k+1 向下对齐 ${step} 帧/段`;

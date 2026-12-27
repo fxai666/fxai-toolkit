@@ -16,7 +16,6 @@ import torch
 import folder_paths
 
 VIDEO_EXTENSIONS = ('.mp4', '.avi', '.mov', '.mkv', '.flv', '.wmv', '.mpeg', '.mpg', '.webm')
-H3_FPS = 24
 AUDIO_SAMPLE_RATE = 44100
 
 # 末段合并阈值（秒）的取值约定：
@@ -45,26 +44,20 @@ def align_down_ltx(frames):
 
 
 def round_half_up(value):
-    """四舍五入。
-
-    Python 内置 round 是银行家舍入（round(282.5) = 282），面板那边 JS 的
-    Math.round 是往上进（283）。30fps 源做 MiniMax 分段时 226/24*30 正好
-    落在 .5 上，两边会差一帧，所以这里统一成和 JS 一致的算法。
-    """
+    """四舍五入，与前端 JS 的 Math.round 一致。"""
     return int(math.floor(float(value) + 0.5))
 
 
 def segment_frames(avg_dur, fps, model):
-    """每段帧数。
+    """每段帧数（直接就是源视频帧数，生成与保存按同一张数一一对应）。
 
     标准      平均分段时长 × 源帧率，四舍五入到帧
     LTX       同上，再向下对齐到 8k+1
-    MiniMax   按 H3 固定 24fps 折算成 17k+5，再换回源帧率
+    MiniMax   平均分段时长 × 源帧率，向下对齐到 17k+5
     """
     name = str(model or "").strip().lower()
     if name in ("minimax", "minimax h3", "h3"):
-        h3_frames = align_down_h3(round_half_up(avg_dur * H3_FPS))
-        return max(1, round_half_up(h3_frames / H3_FPS * fps))
+        return max(5, align_down_h3(round_half_up(avg_dur * fps)))
     if name == "ltx":
         return max(1, align_down_ltx(round_half_up(avg_dur * fps)))
     return max(1, round_half_up(avg_dur * fps))
