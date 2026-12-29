@@ -4,8 +4,8 @@
 #
 # MiniMax H3 专用视频保存（统一格式场景续接）：
 # 场景续接按「视频序号+1」写 scene_relay/<视频序号+1:03d>.pt：末尾 5 帧 RGB 像素
-# + 对应尾部音轨 + overlap_frames=5（原子节由各读端按需转成参考视频前 5 帧、
-# 第 0 帧 K 帧锚或 AV latent 前缀，写端不再做 VAE 往返）。
+# + 对应尾部音轨 + overlap_frames=5（读端有几张帧就编码几个 video token 写进前缀，
+# 写端不再做 VAE 往返）。
 # 落盘前按本段读到的 overlap_frames（即 5 帧）裁掉开头续接重叠帧（画面+音轨同步）。
 # 视频编码复用 fxai_minimax_video_save_v2.save_video，V1/V2 代码保持原样。
 

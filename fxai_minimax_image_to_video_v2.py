@@ -216,20 +216,18 @@ def _fit_audio_latent(encoded, template):
 
 
 def _relay_payload_to_av_latent(payload, video_vae, audio_vae, template_video, template_audio):
-    """把统一续接接点（末尾 5 帧像素 + 音轨）按需转成 AV latent 前缀。
+    """把统一续接接点（实际帧数像素 + 音轨）按需转成 AV latent 前缀。
 
     写端只存像素与波形，不落 AV latent、不做 VAE 往返；这里由读端按本段尺寸和 VAE 编码：
-      video -> 末尾 RELAY_LATENT_T(2) 个 video token（对应 5 帧）
+      video -> 接点有几张就编码几张、写进前几个 video token（1 帧 1 个，5 帧 2 个）
       audio -> 末尾 RELAY_AUDIO_T(8) 个 audio token（无音频VAE 或音轨为 None 则 None）
     编码失败返回 (None, None)，由调用方按无前缀继续。
     """
-    from fxai_scene_relay import RELAY_LATENT_T, RELAY_AUDIO_T, RELAY_OVERLAP_FRAMES
+    from fxai_scene_relay import RELAY_AUDIO_T
     frames = payload.get("frames")
     if frames is None or frames.shape[0] == 0 or video_vae is None:
         return None, None
-    count = int(payload.get("overlap_frames") or RELAY_OVERLAP_FRAMES)
-    count = min(count, int(frames.shape[0]))
-    tail = _resize(frames[-count:], template_video.shape[4] * 16,
+    tail = _resize(frames, template_video.shape[4] * 16,
                    template_video.shape[3] * 16, "disabled")
     try:
         z = video_vae.encode(tail)
@@ -239,7 +237,8 @@ def _relay_payload_to_av_latent(payload, video_vae, audio_vae, template_video, t
                 or z.shape[4] != template_video.shape[4]
                 or z.shape[2] < 1):
             return None, None
-        rv = z[:, :, -min(RELAY_LATENT_T, int(z.shape[2])):, :, :].to(
+        # 接点有几张帧就编码出几个 token，全部原样写进前缀，不截断
+        rv = z[:, :, :min(int(z.shape[2]), int(template_video.shape[2])), :, :].to(
             device=template_video.device, dtype=template_video.dtype)
     except Exception as e:
         print("[凤希AI] 续接前缀视频编码失败：%s: %s" % (type(e).__name__, e))
@@ -331,7 +330,7 @@ class FxAiMiniMaxImageToVideoV2:
                                "保存节点按「视频序号+1」写同名 PT，如第 1 段写 001.pt、第 2 段写 002.pt。\n"
                                "强度 < 1 时按需用 VAE 编码成 AV latent 写前缀，\n"
                                "强度 = 1 时不做 AV latent 前缀，完全不锁前 5 帧。\n"
-                               "任何强度都不从续接点取帧做 K 帧锚定。\n"
+                               "接点只有 1 帧时走第 0 帧 K 帧锚，多帧按实际张数编码成 video token 写进 AV latent 前缀。\n"
                                "按段号一对一读写，单独重跑某一段不会覆盖自己下轮要读的接点。\n"
                                "第 0 段前面没段，自然读不到。"}),
                 "续接重绘强度": ("FLOAT", {
@@ -360,21 +359,27 @@ class FxAiMiniMaxImageToVideoV2:
         def _mark(name):
             _marks.append((name, time.perf_counter()))
 
-        # 场景续接 AV latent 前缀：写端按「视频序号+1」落 <段号:03d>.pt（末尾 5 帧像素 + 音轨），
-        # 仅当「续接重绘强度 < 1」且命中该接点时，才按需 VAE 编码成 AV latent 写入前缀锁前 5 帧，
-        # noise_mask 按「续接重绘强度」让前缀参与重绘。
-        # 强度 == 1 表示前 5 帧完全由模型重绘：连文件检查都不做，直接跳过，不锁帧。
-        # 命中后跳过像素续接帧的 K 帧硬锚，避免同一接缝被双重约束。
+        # 场景续接：写端按「视频序号+1」落 <段号:03d>.pt（接点有几张帧就存几张 + 音轨）。
+        # 仅当「续接重绘强度 < 1」且命中该接点时才走续接：
+        #   接点只有 1 帧 → 走第 0 帧 K 帧锚（恢复以前功能）；
+        #   接点多帧 → 按需 VAE 编码写进 AV latent 前缀，noise_mask 按续接重绘强度参与重绘。
+        # 强度 == 1 连文件检查都不做。
         prefix_redraw = max(0.0, min(1.0, float(续接重绘强度)))
         relay_latent_used = False
+        relay_kframe = None
         if prefix_redraw < 1.0:
             try:
                 from fxai_scene_relay import load_relay_payload
                 relay_payload = load_relay_payload(int(续接段序号), log=True)
                 if relay_payload is not None:
-                    video_tpl, audio_tpl = latent["samples"].unbind()
-                    relay_video, relay_audio = _relay_payload_to_av_latent(
-                        relay_payload, 视频VAE, 音频VAE, video_tpl, audio_tpl)
+                    relay_frames = relay_payload.get("frames")
+                    if relay_frames is not None and int(relay_frames.shape[0]) == 1:
+                        relay_kframe = relay_frames[:1, ..., :3]
+                        relay_video, relay_audio = None, None
+                    else:
+                        video_tpl, audio_tpl = latent["samples"].unbind()
+                        relay_video, relay_audio = _relay_payload_to_av_latent(
+                            relay_payload, 视频VAE, 音频VAE, video_tpl, audio_tpl)
                 else:
                     relay_video, relay_audio = None, None
             except Exception as e:
@@ -440,12 +445,15 @@ class FxAiMiniMaxImageToVideoV2:
             img = _prepare_image(tail, 宽度, 高度, "center")
             keyframes.append({"resolved_frame_index": frame_count - 1, "image": img, "image_src": src, "crop": "center"})
             ref_images.append(img)
-        # 🔴 场景续接**不再读 1 帧做 K 帧锚定**：续接只有一条路——
-        #   强度 < 1 且命中本段接点 <续接段序号:03d>.pt → 上面已按需编码成 AV latent 前缀（前 5 帧）；
-        #   强度 = 1 → 不读接点，完全由模型重绘，仅保留参考角色图软引导。
-        # 任何情况下都不再从续接点取帧写进 keyframes，避免第 0 帧被双重约束。
-        # ref_images / <Picture N> / <Video N> 一律不碰，不新增槽位。
-        if 接缝首帧 is not None and frame0_pos is None and 参考视频 is None and not relay_latent_used:
+        # 续接文件只有 1 帧时走第 0 帧 K 帧锚：image_src 保留原图供双采二采重编码
+        if relay_kframe is not None and frame0_pos is None:
+            src = relay_kframe
+            img = _prepare_image(src, 宽度, 高度, "disabled")
+            frame0_pos = len(keyframes)
+            keyframes.append({"resolved_frame_index": 0, "image": img,
+                              "image_src": src, "crop": "disabled"})
+        if (接缝首帧 is not None and frame0_pos is None and 参考视频 is None
+                and not relay_latent_used and relay_kframe is None):
             # 没接参考视频且未命中续接 latent 时的旧单帧接缝：只占第 0 帧，首帧图在时让位给它
             src = 接缝首帧[:1, ..., :3]
             img = _prepare_image(接缝首帧, 宽度, 高度, "disabled")
@@ -480,8 +488,8 @@ class FxAiMiniMaxImageToVideoV2:
                 ch = max(CANVAS_MULTIPLE, round(vh / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
             frames = _resize(参考视频, cw, ch, "disabled")
             # 接缝首帧拼到参考视频最前面作开场软引导：不进 keyframes 硬锚第 0 帧，
-            # 也不占 <Picture N> 序号；已命中续接前缀时不再拼，避免重复插帧。
-            if 接缝首帧 is not None and not relay_latent_used:
+            # 也不占 <Picture N> 序号；已命中续接前缀或 K 帧锚时不再拼，避免重复插帧。
+            if 接缝首帧 is not None and not relay_latent_used and relay_kframe is None:
                 seam = _resize(接缝首帧[:1, ..., :3], cw, ch, "disabled")
                 frames = torch.cat((seam, frames), dim=0)
                 print("[凤希AI] 已拼入接缝首帧")

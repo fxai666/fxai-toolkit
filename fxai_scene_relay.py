@@ -8,7 +8,7 @@
 被多个节点内部调用，不作为独立节点暴露：
   - FxAiMiniMaxVideoSaveV2 / FxAiMiniMaxH3VideoSaveLatentRelay：存本段时落末尾帧 + 音轨
   - FxAiVideoSegmentLoad / FxAiColorCalibrate：读 overlap_frames 决定向前多取几帧、裁前几帧
-  - FxAiMiniMaxImageToVideoV2：读 frames 替换参考视频前 5 帧 / 锚第 0 帧 / 按需转 AV latent
+  - FxAiMiniMaxImageToVideoV2 / FxAiMiniMaxRelayLatentInject：读 frames，有几张就编码成几个 video token 写进 AV latent 前缀
   - FxAiVideoRelayExtract：视频反推续接帧的写入与查询
 
 🔴 统一格式（2026-12-29 起）：所有写端共用一种 payload（由 _write_relay_payload 产出），
