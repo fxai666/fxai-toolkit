@@ -23,6 +23,8 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const TARGET_CLASS = "FxAiVideoSegmenterV1";
+// MiniMax H3 场景续接固定 2 个 video latent token = 5 帧（17k 推进 + 5 = 17k+5 合法窗口）
+const RELAY_FRAMES = 5;
 const DEFAULT_WIDTH = 900;
 const DEFAULT_HEIGHT = 740;
 
@@ -146,16 +148,26 @@ function alignDownH3(frames) {
     return 17 * Math.floor((frames - 5) / 17) + 5;
 }
 
+function h3StepFrames(frames, relayOn = false) {
+    // 分段续接只是开关，公式固定：推进 17k、首段 17k+5
+    return Boolean(relayOn)
+        ? Math.max(17, 17 * Math.floor(Math.max(0, frames) / 17))
+        : Math.max(5, alignDownH3(frames));
+}
+
 function alignDownLtx(frames) {
     if (frames <= 9) return 9;
     return 8 * Math.floor((frames - 1) / 8) + 1;
 }
 
-function segmentFrames(avgDur, fps, model) {
+function segmentFrames(avgDur, fps, model, relayOn = false) {
     const name = String(model || "").trim().toLowerCase();
-    if (name === "minimax") return Math.max(5, alignDownH3(Math.round(avgDur * fps)));
-    if (name === "ltx") return Math.max(1, alignDownLtx(Math.round(avgDur * fps)));
-    return Math.max(1, Math.round(avgDur * fps));
+    const raw = Math.round(avgDur * fps);
+    if (["minimax", "minimax h3", "h3"].includes(name)) {
+        return h3StepFrames(raw, relayOn);
+    }
+    if (name === "ltx") return Math.max(1, alignDownLtx(raw));
+    return Math.max(1, raw);
 }
 
 // 末段合并阈值（秒）：-1 自动（平均分段时长 >10 秒按 5 秒，否则 3 秒）、0 不并、>0 按秒数。
@@ -165,7 +177,7 @@ function resolveTailMergeSeconds(avgDur, explicit) {
     return avgDur > 10 ? 5 : 3;
 }
 
-function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTail, avgSplit, avgDur, model, tailMerge) {
+function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTail, avgSplit, avgDur, model, tailMerge, segmentRelay = false) {
     if (!(totalFrames > 0) || !(fps > 0)) return [];
 
     const markers = [];
@@ -195,15 +207,21 @@ function buildFrameSegments(totalFrames, fps, keyframes, skipInitial, includeTai
 
     const spanStart = segments[0].start;
     const last = segments[segments.length - 1];
-    const spanEnd = last.start + last.count;
-    const step = segmentFrames(avgDur, fps, model);
+    let spanEnd = last.start + last.count;
+    const step = segmentFrames(avgDur, fps, model, segmentRelay);
+    const relayOn = Boolean(segmentRelay) && ["minimax", "minimax h3", "h3"]
+        .includes(String(model || "").trim().toLowerCase());
 
+    // 分段续接：首段按 17k+5（step + RELAY_FRAMES）全量落盘，其余按 17k（step）推进，
+    // 末段合并照旧按「末段合并秒数」执行，不额外截断源视频尾部。
     const out = [];
     let cursor = spanStart;
+    let first = true;
     while (cursor < spanEnd) {
-        const take = Math.min(step, spanEnd - cursor);
+        const take = Math.min(relayOn && first ? step + RELAY_FRAMES : step, spanEnd - cursor);
         out.push({ start: cursor, count: take });
         cursor += take;
+        first = false;
     }
 
     // 末段合并阈值（帧）。0 = 不并，末段剩多少算多少。
@@ -375,6 +393,8 @@ function buildEditor(node) {
         selectedIndex: 0,
         pointerDown: false,
         error: "",
+        sig: "",
+        backendSig: "",
     };
     node.__fxaiVideoEditor = state;
 
@@ -405,6 +425,8 @@ function buildEditor(node) {
         const avgDur = Number(getWidget(node, "平均分段时长")?.value) || 0;
         const model = String(getWidget(node, "目标模型")?.value || "标准").trim();
         const avgSplit = Boolean(getWidget(node, "是否平均分段")?.value);
+        const relayOn = Boolean(getWidget(node, "分段续接")?.value)
+            && ["minimax", "minimax h3", "h3"].includes(model.toLowerCase());
 
         if (!avgSplit) {
             hint.textContent = "未开启平均分段：只在关键帧处切，段长由标记位置决定";
@@ -418,11 +440,15 @@ function buildEditor(node) {
         }
 
         const raw = Math.max(1, Math.round(avgDur * rate));
-        const step = segmentFrames(avgDur, rate, model);
+        const step = segmentFrames(avgDur, rate, model, relayOn);
         const name = model.toLowerCase();
         let detail = "";
 
-        if (name === "minimax") {
+        const h3Name = ["minimax", "minimax h3", "h3"].includes(name);
+        if (h3Name && relayOn) {
+            detail = `${avgDur.toFixed(2)} 秒 × ${rate.toFixed(3)}fps = ${raw} 帧`
+                + ` → 17k 对齐推进 ${step} 帧/段，首段固定 17k+5 = ${step + RELAY_FRAMES} 帧`;
+        } else if (h3Name) {
             detail = `${avgDur.toFixed(2)} 秒 × ${rate.toFixed(3)}fps = ${raw} 帧`
                 + ` → 17k+5 向下对齐 ${step} 帧/段（生成 ${step} 帧，保存按 ${rate.toFixed(3)}fps → ${(step / rate).toFixed(3)} 秒）`;
         } else if (name === "ltx") {
@@ -435,11 +461,36 @@ function buildEditor(node) {
         const segs = state.segments.length;
         const tailSeconds = resolveTailMergeSeconds(avgDur, getWidget(node, "末段合并秒数")?.value);
         const tailNote = tailSeconds > 0
-            ? `· 末段 ≤${tailSeconds} 秒并入前一段`
-            : "· 末段不合并";
+            ? `· 末段 ≤${tailSeconds} 秒并入前一段` : "· 末段不合并";
         const cut = segs ? ` · 实际切成 ${segs} 段 ${tailNote}` : "";
-        hint.textContent = `【${model}】${detail} = ${(step / rate).toFixed(3)} 秒/段${cut}`;
+        const perSeg = relayOn
+            ? ` = 首段 ${((step + RELAY_FRAMES) / rate).toFixed(3)} 秒（17k+5），其余 ${(step / rate).toFixed(3)} 秒/段（17k）`
+            : ` = ${(step / rate).toFixed(3)} 秒/段`;
+        hint.textContent = `【${model}】${detail}${perSeg}${cut}`;
         hint.style.color = "#9fd6ff";
+    };
+
+    // 参数签名：任一影响分段的控件变化就重算，避免程序改值没触发 widget.callback 时
+    // 面板仍显示旧段数（与后端执行结果不一致）。
+    const signature = () => JSON.stringify([
+        totalFrames(), fps(), currentKeyframes(),
+        Boolean(getWidget(node, "跳过初始段")?.value),
+        Boolean(getWidget(node, "包含尾部段")?.value),
+        Boolean(getWidget(node, "是否平均分段")?.value),
+        Number(getWidget(node, "平均分段时长")?.value) || 0,
+        String(getWidget(node, "目标模型")?.value || "标准"),
+        getWidget(node, "末段合并秒数")?.value,
+        Boolean(getWidget(node, "分段续接")?.value),
+    ]);
+
+    // 后端执行完成后，state.segments 会被 executed 事件替换成后端真实分段数组；
+    // 参数一变就清掉这份权威结果，回到实时预览算法。
+    const syncIfNeeded = () => {
+        const sig = signature();
+        if (sig === state.sig) return;
+        state.backendSig = "";
+        state.sig = sig;
+        recomputeSegments();
     };
 
     const recomputeSegments = () => {
@@ -447,9 +498,13 @@ function buildEditor(node) {
         const rate = fps();
         if (!(total > 0) || !(rate > 0)) {
             state.segments = [];
+            state.segments = [];
             updateHint();
             return;
         }
+        const model = String(getWidget(node, "目标模型")?.value || "标准").trim().toLowerCase();
+        const relayOn = Boolean(getWidget(node, "分段续接")?.value)
+            && ["minimax", "minimax h3", "h3"].includes(model);
         state.segments = buildFrameSegments(
             total,
             rate,
@@ -460,8 +515,11 @@ function buildEditor(node) {
             Number(getWidget(node, "平均分段时长")?.value) || 0,
             String(getWidget(node, "目标模型")?.value || "标准"),
             getWidget(node, "末段合并秒数")?.value,
+            relayOn,
         );
+        // 分段器算出的就是实际落盘数组：首段 17k+5 全量落盘，其余 17k。
         updateHint();
+        state.sig = signature();
     };
 
     const segmentAt = (seconds) => {
@@ -496,11 +554,11 @@ function buildEditor(node) {
             return;
         }
 
+        syncIfNeeded();
+
         const total = totalFrames();
         const rate = fps();
-        const dur = duration();
         const time = Number(video.currentTime) || 0;
-        const ratio = dur > 0 ? Math.max(0, Math.min(1, time / dur)) : 0;
 
         // ---- 读数 ----
         context.fillStyle = "#ffffff";
@@ -515,11 +573,20 @@ function buildEditor(node) {
             12, INFO_TOP + 44);
 
         const activeIndex = segmentAt(time);
+        const relayOn = Boolean(getWidget(node, "分段续接")?.value)
+            && ["minimax", "minimax h3", "h3"]
+                .includes(String(getWidget(node, "目标模型")?.value || "").trim().toLowerCase());
         if (state.segments.length) {
             const seg = state.segments[Math.max(0, activeIndex)];
             const segText = activeIndex >= 0
-                ? `第 ${activeIndex + 1}/${state.segments.length} 段 · 帧 ${seg.start}~${seg.start + seg.count - 1}`
-                  + `（${seg.count} 帧 / ${(seg.count / rate).toFixed(3)} 秒）`
+                ? (relayOn
+                    ? `第 ${activeIndex + 1}/${state.segments.length} 段 · 落盘 ${seg.start}~${seg.start + seg.count - 1}`
+                      + `（${seg.count} 帧 / ${(seg.count / rate).toFixed(3)} 秒 · `
+                      + (activeIndex === 0
+                          ? `首段 17k+5 全量落盘，末尾 ${RELAY_FRAMES} 帧传下一段`
+                          : `向前取 ${RELAY_FRAMES} 帧与上段同源，落盘 ${seg.count} 帧`) + `）`
+                    : `第 ${activeIndex + 1}/${state.segments.length} 段 · 帧 ${seg.start}~${seg.start + seg.count - 1}`
+                      + `（${seg.count} 帧 / ${(seg.count / rate).toFixed(3)} 秒）`)
                 : `不在任何段内 · 共 ${state.segments.length} 段`;
             context.fillStyle = "#ffd166";
             context.font = "12px sans-serif";
@@ -530,16 +597,24 @@ function buildEditor(node) {
             context.fillText("还没读到视频信息", 12, INFO_TOP + 64);
         }
 
-        // ---- 时间刻度 ----
+        // ---- 时间刻度：按每段落盘边界画，与分段条共用「帧号 / 总帧数」坐标系 ----
         context.fillStyle = "#6f8296";
         context.font = "10px monospace";
-        for (let tick = 0; tick <= 10; tick += 1) {
-            const x = (tick / 10) * width;
+        const labelW = 52;
+        const tickEvery = Math.max(1, Math.ceil(state.segments.length * labelW / Math.max(1, width)));
+        state.segments.forEach((seg, index) => {
+            const x = (seg.start / Math.max(1, total)) * width;
             context.fillRect(Math.min(width - 1, x), SEG_TOP - 5, 1, 5);
-            if (tick > 0 && tick < 10) {
-                const label = formatTime((tick / 10) * dur);
-                context.fillText(label, Math.min(width - 44, x + 3), SEG_TOP - 12);
+            if (index % tickEvery === 0) {
+                context.fillText(formatTime(seg.start / rate), Math.min(width - labelW, x + 3), SEG_TOP - 12);
             }
+        });
+        if (state.segments.length) {
+            const last = state.segments[state.segments.length - 1];
+            const endFrame = last.start + last.count;
+            const endX = (endFrame / Math.max(1, total)) * width;
+            context.fillRect(Math.min(width - 1, endX), SEG_TOP - 5, 1, 5);
+            context.fillText(formatTime(endFrame / rate), Math.min(width - labelW, endX - labelW + 3), SEG_TOP - 12);
         }
 
         // ---- 分段条 ----
@@ -574,7 +649,7 @@ function buildEditor(node) {
         // ---- 关键帧标记（选中那根更亮更粗） ----
         const keyframes = currentKeyframes();
         keyframes.forEach((seconds, index) => {
-            const x = dur > 0 ? (seconds / dur) * width : 0;
+            const x = total > 0 ? (Math.round(seconds * rate) / total) * width : 0;
             context.strokeStyle = index === state.selectedIndex ? "#ffd166" : "#ff7f50";
             context.lineWidth = index === state.selectedIndex ? 3 : 2;
             context.beginPath();
@@ -583,8 +658,8 @@ function buildEditor(node) {
             context.stroke();
         });
 
-        // ---- 播放头 ----
-        const playX = ratio * width;
+        // ---- 播放头（与分段条同一帧坐标系） ----
+        const playX = total > 0 ? (Math.min(frameNo, total) / total) * width : 0;
         context.strokeStyle = "#ffffff";
         context.lineWidth = 2;
         context.beginPath();
@@ -592,11 +667,17 @@ function buildEditor(node) {
         context.lineTo(playX, SEG_TOP + SEG_H);
         context.stroke();
 
-        const step = state.segments.length && total > 0
-            ? Math.round(total / state.segments.length)
-            : 0;
+        const firstCount = state.segments.length ? state.segments[0].count : 0;
+        const restCount = state.segments.length > 1 ? state.segments[1].count : firstCount;
+        const tailSeconds = resolveTailMergeSeconds(
+            Number(getWidget(node, "平均分段时长")?.value) || 0,
+            getWidget(node, "末段合并秒数")?.value);
         status.textContent = `标记 ${keyframes.length} · 分段 ${state.segments.length}`
-            + (step && rate > 0 ? ` · 约 ${(step / rate).toFixed(2)} 秒/段` : "")
+            + (state.backendSig === state.sig ? " · 已与后端一致" : " · 预览")
+            + ` · 末段合并 ${tailSeconds}s`
+            + (relayOn && state.segments.length > 1 && rate > 0
+                ? ` · 首段 ${(firstCount / rate).toFixed(2)}s，其余 ${(restCount / rate).toFixed(2)}s/段`
+                : (firstCount && rate > 0 ? ` · 约 ${(firstCount / rate).toFixed(2)} 秒/段` : ""))
             + ` · 选中标记 ${state.selectedIndex + 1}`;
     };
 
@@ -606,6 +687,7 @@ function buildEditor(node) {
         const raw = String(pathWidget?.value || "").trim();
         state.error = "";
         state.info = null;
+        state.segments = [];
         state.segments = [];
         if (!raw) {
             render();
@@ -814,7 +896,7 @@ function buildEditor(node) {
     window.addEventListener("pointerup", () => { state.pointerDown = false; });
 
     // 参数一变就重算分段条，不用重新拉视频
-    ["跳过初始段", "包含尾部段", "是否平均分段", "平均分段时长", "目标模型", "末段合并秒数"].forEach((name) => {
+    ["跳过初始段", "包含尾部段", "是否平均分段", "平均分段时长", "目标模型", "末段合并秒数", "分段续接"].forEach((name) => {
         const widget = getWidget(node, name);
         if (!widget || widget.__fxaiHooked) return;
         const original = widget.callback;
@@ -839,6 +921,33 @@ function buildEditor(node) {
     }
 
     hideWidget(getWidget(node, "关键帧JSON"));
+
+    // 后端执行的权威分段结果回灌面板：以后端输出的「分段时长列表」+「起始帧」重建，
+    // 与 FxAiVideoSegmentLoad 的 round(value * fps) 同一公式，保证界面段数与实际执行一致。
+    const onExecuted = (event) => {
+        const detail = event?.detail || {};
+        if (Number(detail.node) !== Number(node.id)) return;
+        const output = detail.output || {};
+        const durations = output[1] ?? output["分段时长列表"];
+        const startFrame = Number(output[6] ?? output["起始帧"]) || 0;
+        const rate = fps();
+        if (!Array.isArray(durations) || !durations.length || !(rate > 0)) return;
+        let cursor = startFrame;
+        state.segments = durations.map((value) => {
+            const count = Math.max(1, Math.round(Number(value) * rate));
+            const seg = { start: cursor, count };
+            cursor += count;
+            return seg;
+        });
+        state.backendSig = signature();
+        state.sig = state.backendSig;
+        render();
+    };
+    if (node.__fxaiVideoExecHook) {
+        api.removeEventListener?.("executed", node.__fxaiVideoExecHook);
+    }
+    node.__fxaiVideoExecHook = onExecuted;
+    api.addEventListener("executed", onExecuted);
 
     state.render = render;
     state.reload = loadVideo;
@@ -870,30 +979,8 @@ app.registerExtension({
         if (nodeType.comfyClass !== TARGET_CLASS) return;
 
         const originalOnConfigure = nodeType.prototype.onConfigure;
-        nodeType.prototype.onConfigure = function (info) {
-            // 已保存工作流存下来的是「7 个参数 + 面板留的一个空串」。
-            // 「末段合并秒数」插在「目标模型」后面，直接按位读会把那个空串
-            // 当成秒数（-1 自动就失效了），所以载入时先把默认值补进去。
-            const values = info?.widgets_values;
-            if (Array.isArray(values) && values.length === 8 && typeof values[7] === "string") {
-                values.splice(7, 0, -1);
-            }
-            // 目标模型下拉只有 标准 / LTX / MiniMax。文件里存着 超分 / upscale / vsr 时
-            // 换成「标准」并把末段合并设成 0：三者换算与「标准」相同，这个 0 保住不合并。
-            // 判断放在 configure 之前（下拉里没这个值时控件可能读回空），之后强制写控件。
-            const isLegacyModel = (v) => ["超分", "upscale", "vsr"].includes(String(v || "").trim().toLowerCase());
-            const legacyModel = Array.isArray(values) && values.length >= 7 && isLegacyModel(values[6]);
-            if (legacyModel) {
-                values[6] = "标准";
-                if (!(Number(values[7]) >= 0)) values[7] = 0;
-            }
+        nodeType.prototype.onConfigure = function () {
             const result = originalOnConfigure?.apply(this, arguments);
-            if (legacyModel) {
-                const modelWidget = getWidget(this, "目标模型");
-                if (modelWidget) modelWidget.value = "标准";
-                const tailWidget = getWidget(this, "末段合并秒数");
-                if (tailWidget && !(Number(tailWidget.value) >= 0)) tailWidget.value = 0;
-            }
             refresh(this);
             return result;
         };

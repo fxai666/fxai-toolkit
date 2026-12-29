@@ -309,13 +309,13 @@ class FxAiMiniMaxVideoSaveV2:
                 "保存目录": ("STRING", {"default": "sucai"}),
             },
             "optional": {
-                # 场景续接：勾在「接缝的前一段」上。本段勾了 → 存 <视频序号+1>.pt，下一段自动接上；
-                # 本段不勾 → 删掉 <视频序号+1>.pt，下一段硬切。接缝只有一个判断点，就在这一行。
+                # 场景续接：勾在「接缝的前一段」上。本段勾了 → 写 <视频序号+1:03d>.pt（seg=视频序号+1），下一段自动接上；
+                # 本段不勾 → 只删 <视频序号+1:03d>.pt（存在才删），下一段硬切。接缝只有一个判断点，就在这一行。
                 "场景续接": ("BOOLEAN", {
                     "default": False,
                     "label_on": "续下一段", "label_off": "断开",
-                    "tooltip": "勾上 = 本段末尾 1 帧连音轨写到 scene_relay/<视频序号+1>.pt，下一段自动接着它生成。\n"
-                               "不勾 = 断开：删掉本段本该留的接点，下一段硬切（不影响上一段的接缝）。\n"
+                    "tooltip": "勾上 = 本段末尾 1 帧连音轨写到 scene_relay/<视频序号+1:03d>.pt（seg=视频序号+1），下一段自动接着它生成。\n"
+                               "不勾 = 断开：删掉 <视频序号+1:03d>.pt（存在才删），下一段硬切（不影响上一段的接缝）。\n"
                                "接「影视剧场数据解析 / 场景加载器」的「场景续接」，按行跟着勾选走；\n"
                                "不接线 = 断开（默认不写续接帧）。"}),
                 # 续帧固定 1 帧：读端只用最后一帧锚第 0 帧，多存无收益且白占盘
@@ -344,10 +344,10 @@ class FxAiMiniMaxVideoSaveV2:
             custom_num=视频序号,
         )
 
-        # 场景续接：勾在本段 = 本段与下一段之间要续。存的是 <视频序号+1>，给下一段读。
+        # 场景续接：勾在本段 = 本段与下一段之间要续。写 <视频序号+1:03d>.pt（seg=视频序号+1），给下一段读。
         # 不勾 = 本段之后断开：删掉本段本该留的接点（那个文件归本段处置，不是别人的）。
         # 必须在 del 之前，落盘/清理失败都不影响成片本身。
-        if 视频序号 >= 0:
+        if 视频序号 > -1:
             try:
                 from fxai_scene_relay import save_relay, clear_relay
                 if 场景续接:
@@ -356,7 +356,7 @@ class FxAiMiniMaxVideoSaveV2:
                 else:
                     clear_relay(视频序号)
             except Exception as e:
-                print(f"[凤希AI] 续接帧处理失败（不影响成片）：{type(e).__name__}: {e}")
+                print(f"[凤希AI] 续接帧处理失败：{type(e).__name__}: {e}")
 
         del video_images, 图片序列
         gc.collect()
@@ -370,7 +370,7 @@ class FxAiMiniMaxVideoSaveV2:
             from fxai_release_resources import release_after_save
             release_after_save(index=视频序号)
         except Exception as e:
-            print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
+            print(f"[凤希AI] 自动清理缓存失败：{type(e).__name__}: {e}")
 
         if video_path and os.path.exists(video_path):
             try:

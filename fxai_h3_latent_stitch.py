@@ -115,6 +115,6 @@ class FxAiH3LatentStitcher:
                 joint_audio = aa[..., ao:ao]
             out["samples"] = NestedTensor((video, torch.cat([aa[..., :ao], joint_audio, ab[..., m:]], dim=-1)))
 
-        print("[H3潜空间拼接] %d + %d token，重叠 %d token（%d 帧）→ %d token"
-              % (ta, tb, ot, _frames_of_tokens(ot), video.shape[2]))
+        print("[凤希AI] 潜空间拼接：%d + %d → %d token"
+              % (ta, tb, video.shape[2]))
         return (out,)

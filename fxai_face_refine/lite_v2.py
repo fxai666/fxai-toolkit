@@ -299,8 +299,7 @@ class FxAiFaceRestoreLiteV2:
         # 「引擎」只报用户能理解的中文名；内部标识（vosr2 / lanczos）不往外抛，
         # 免得被误读成在调用第三方节点包。分支判断仍用 engine 原值。
         engine_label = "自研超分" if engine == "vosr2" else "纯插值"
-        msg = (f"人脸精修V2(全脸) 开始执行：{n} 帧 {w}x{h}  "
-               f"参考图 {len(ref_frames)} 张  引擎 {engine_label}")
+        msg = f"人脸精修开始：{n} 帧"
         print(f"[凤希AI] {msg}", flush=True)
         _bc(_EVT_START, {
             "message": msg, "阶段": "开始", "版本": "V2全脸",

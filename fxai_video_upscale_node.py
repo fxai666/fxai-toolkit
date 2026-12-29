@@ -122,8 +122,7 @@ class FxAiVideoUpscale:
         want_px = (w_in * 放大倍数) * (h_in * 放大倍数)
         if 分块边长 == 0 and want_px > 1280 * 768:
             分块边长 = 384
-            print(f"[凤希AI] 目标 {want_px/1e6:.2f} Mpx 超过 0.98 Mpx，"
-                  f"自动启用分块（边长 {分块边长}）")
+            print(f"[凤希AI] 画面过大，启用分块（边长 {分块边长}）")
 
         up = _get_upscaler(dtype, device, 稀疏注意力)
 
@@ -133,7 +132,7 @@ class FxAiVideoUpscale:
             if need > n_in:
                 frames = torch.cat(
                     [frames, frames[-1:].repeat(need - n_in, 1, 1, 1)], dim=0)
-                print(f"[凤希AI] 补帧 {n_in} → {need}（末帧复制），输出会裁回 {n_in}")
+                print(f"[凤希AI] 补帧 {n_in} → {need}，输出裁回 {n_in}")
 
         total = len(frames)
         pbar = comfy.utils.ProgressBar(total)

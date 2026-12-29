@@ -112,18 +112,18 @@ class FxAiScreenLoad:
             启用场景续接 = scene_relay_flag(item)
 
             if 指定场景模式:
-                进度 = f"第 {行索引 + 1}/{len(指定场景索引列表)} 轮（实际场景 {实际索引 + 1}/{total_lines}）"
+                进度 = f"第 {行索引 + 1}/{len(指定场景索引列表)} 轮（场景 {实际索引 + 1}）"
                 进度总数 = len(指定场景索引列表)
             else:
                 进度 = f"第 {行索引 + 1}/{total_lines} 个场景"
                 进度总数 = total_lines
-            print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 正在执行{进度}，本场景 {时长} 秒")
+            print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 正在执行{进度}，本场景 {时长:g} 秒")
             broadcast("scene_executing", {
                 "current": 行索引 + 1,
                 "total": 进度总数,
                 "actual_index": 实际索引,
                 "duration": 时长,
-                "message": f"正在执行{进度}，本场景 {时长} 秒"
+                "message": f"正在执行{进度}，本场景 {时长:g} 秒"
             })
 
             path_list = [p.strip() for p in str(素材).split(",") if p.strip()]
@@ -239,12 +239,13 @@ class FxAiScreenLoadSimple:
             # 循环场景时按「实际落到的那一行」取续接标记，跟取台词/素材同一行
             启用场景续接 = scene_relay_flag(item)
 
-            print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 正在执行第 {行索引 + 1}/{total_lines} 个场景（循环取值：实际场景={实际索引 + 1}）")
+            时长 = float(item.get("时长", 10.0))
+            print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 正在执行第 {行索引 + 1}/{total_lines} 个场景，本场景 {时长:g} 秒")
             broadcast("scene_executing", {
                 "current": 行索引 + 1,
                 "total": total_lines,
                 "actual_index": 实际索引,
-                "message": f"正在执行第 {行索引 + 1}/{total_lines} 个场景"
+                "message": f"正在执行第 {行索引 + 1}/{total_lines} 个场景，本场景 {时长:g} 秒"
             })
 
             path_list = [p.strip() for p in str(素材).split(",") if p.strip()]

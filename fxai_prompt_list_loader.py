@@ -12,7 +12,7 @@ import os
 
 from fxai_character_image_selector import get_image_path
 from fxai_image_utils import load_single_image
-from fxai_prompt_list_utils import join_prompt, parse_prompt_list, preview_text
+from fxai_prompt_list_utils import join_prompt, parse_prompt_list
 from fxai_task_store import broadcast
 
 
@@ -78,7 +78,7 @@ class FxAiPromptListLoader:
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         if total == 0:
-            message = "提示词清单是空的，这次只用通用提示词"
+            message = "采用通用提示词"
             print(f"[凤希AI] {now} 提示词加载器：{message}")
             broadcast("scene_executing", {"current": 0, "total": 0, "message": message})
             return (join_prompt(通用提示词, "", 尾部通用提示词), 0, 0, None)
@@ -97,7 +97,8 @@ class FxAiPromptListLoader:
         prompt = join_prompt(body_head, body, 尾部通用提示词)
         ref_images = _load_ref_images(_pick_ref_path(参考图路径列表, idx))
 
-        message = f"正在使用第 {idx + 1}/{total} 条提示词：{preview_text(body)}"
+        message = (f"第 {idx + 1} 条采用通用提示词" if not body
+                   else f"第 {idx + 1} 条采用自定义提示词")
         print(f"[凤希AI] {now} 提示词加载器：{message}")
         # 只带给人看的一句话，不把整段提示词塞进广播，免得客户端界面被长文本撑满
         broadcast("scene_executing", {

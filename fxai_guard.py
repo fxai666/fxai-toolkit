@@ -495,12 +495,12 @@ def preflight(reason="提交前", min_free_gb=None, q=None):
         q = _queue()
     if q is None:
         return {"ok": False, "skipped": False,
-                "message": "拿不到任务队列，无法确认安全，拒绝提交"}
+                "message": "拿不到任务队列，拒绝提交"}
 
     remaining = q.get_tasks_remaining()
     if remaining != 0:
         return {"ok": True, "skipped": True, "remaining": remaining,
-                "message": f"队列里还有 {remaining} 个任务，跳过清理（不能卸正在跑的模型）"}
+                "message": f"队列里还有 {remaining} 个任务，跳过清理"}
 
     if min_free_gb is None:
         min_free_gb = _MIN_FREE_GB

@@ -94,6 +94,16 @@ function canvasMatches(targetName) {
     return true;
 }
 
+// 🔴 唯一幂等判据：启动页已经打开（前台标签是启动页且画布就是它），就不再打开
+function startPageReady(store) {
+    return !!store && isTarget(store, store.activeWorkflow) && canvasMatches(TARGETS[0]);
+}
+
+// 启动页标签是否已在标签栏中（哪怕暂时在后台）
+function hasStartPageTab(store) {
+    return !!store && (store.openWorkflows || []).some((w) => isTarget(store, w));
+}
+
 // 🔴 从服务端文件读本体：绕开浏览器草稿（Draft.v2）与会话恢复
 async function readWorkflowFile(wf, name) {
     const path = wf?.path || ("workflows/" + fileOf(name));
@@ -166,9 +176,13 @@ app.registerExtension({
             const origClose = store.closeWorkflow.bind(store);
             try {
                 store.closeWorkflow = async (...args) => {
+                    // 关之前启动页已打开、且关的不是启动页本身 → 不需要补开
+                    const startOpenBefore = startPageReady(store) || hasStartPageTab(store);
+                    const closingStart = isTarget(store, args[0]);
                     const result = await origClose(...args);
-                    // 等本次 close 流程收尾后立即补上启动页
-                    setTimeout(() => { guardTick(true).catch((e) => log(e)); }, 0);
+                    if (!(startOpenBefore && !closingStart)) {
+                        setTimeout(() => { guardTick(true).catch((e) => log(e)); }, 0);
+                    }
                     return result;
                 };
                 log("已挂接标签关闭守护");
@@ -201,11 +215,11 @@ app.registerExtension({
 
             const first = found[0];
 
-            // 已经在前台且画布内容真对得上 → 收工
-            if (isTarget(store, cur) && canvasMatches(targetName)) {
+            // 已经打开（前台是启动页且画布就是它）→ 收工，不再打开
+            if (startPageReady(store)) {
                 done = true;
                 finished = true;
-                log("目标工作流已在前台（路径+结构指纹通过），跳过");
+                log("启动页已打开（路径+结构指纹通过），跳过");
                 return;
             }
 
@@ -233,12 +247,15 @@ app.registerExtension({
                     history.replaceState(null, "", location.pathname);
                 }
 
-                // 复核：前端自己的会话恢复可能晚一步把旧画布盖回来
+                // 复核：前端自己的会话恢复可能晚一步把旧画布盖回来。
+                // 已打开就不重复打开；用户切到别的标签也不抢回来。
                 RECHECK_MS.forEach((ms) => {
                     setTimeout(async () => {
                         try {
                             rechecks++;
-                            if (canvasMatches(targetName)) return;
+                            const s = app.extensionManager?.workflow;
+                            if (!s || !isTarget(s, s.activeWorkflow)) return;
+                            if (startPageReady(s)) return;
                             log("复核发现画布又被改回去了，再画一次（第 " + rechecks + " 次）");
                             await renderWorkflow(first, targetName);
                         } catch (e) { log("复核重画失败：", e); }
@@ -263,6 +280,10 @@ app.registerExtension({
             if (guarding) return;
             const store = app.extensionManager?.workflow;
             if (!store) return;
+            // 🔴 已打开就不再打开：启动页在前台且画布正确，或标签栏里还留着启动页标签
+            if (startPageReady(store) || hasStartPageTab(store)) return;
+            // 已挂接关闭钩子时，空白只由真实关闭事件触发，轮询不再抢跑
+            if (!immediate && closeHooked) return;
             hookClose(store);
 
             const open = store.openWorkflows || [];

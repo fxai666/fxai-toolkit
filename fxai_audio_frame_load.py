@@ -36,7 +36,8 @@ class FxAIAudioSegmentLoad:
         # 1. 基础数据转换
         分段时长 = [float(s) for s in 分段时长列表]
         分段数量 = len(分段时长)
-        print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 开始渲染第 {当前索引+1}/{分段数量} 个场景")
+        时长提示 = f"，本场景 {分段时长[当前索引]:g} 秒" if 0 <= 当前索引 < 分段数量 else ""
+        print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 开始渲染第 {当前索引+1}/{分段数量} 个场景{时长提示}")
 
         if 分段数量 == 0:
             return (原始音频, int(过渡帧数))
@@ -81,7 +82,7 @@ class FxAIAudioSegmentLoad:
             "total": 分段数量,
             "duration": 分段时长[当前索引],
             "frames": 生成帧数,
-            "message": f"开始渲染第 {当前索引+1}/{分段数量} 个场景"
+            "message": f"开始渲染第 {当前索引+1}/{分段数量} 个场景，本场景 {分段时长[当前索引]:g} 秒"
         })
 
         return (截取后音频, 生成帧数)

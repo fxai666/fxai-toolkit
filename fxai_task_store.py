@@ -49,7 +49,7 @@ def _get_current_prompt_id():
         if len(running) == 1:
             return running[0][1]
         if len(running) > 1:
-            print(f"[凤希AI] 广播跳过：同时有 {len(running)} 条任务在执行，无法确定产物归属")
+            print(f"[凤希AI] 广播跳过：同时有 {len(running)} 条任务在执行")
     except Exception:
         pass
     return ""
@@ -74,8 +74,7 @@ def save_result(category, subdir, files, prompt_id=None):
     if not prompt_id:
         # 不能静默 return：结果既不广播也不写库，事后用 /fxai/tasks/result
         # 查只会是空的——外面看起来像「图生成了但没结果」，所以这里打日志。
-        print("[凤希AI] 广播跳过：未取到 prompt_id，本次产物（%s）未写库，稍后按 id 查也为空"
-              % ", ".join(map(str, files)))
+        print("[凤希AI] 广播跳过：没取到 prompt_id，产物未写库")
         return
     dir_path = category + ("/" + subdir.replace("\\", "/") if subdir else "")
     url = dir_path + "|" + ",".join(files)

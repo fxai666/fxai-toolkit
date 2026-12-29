@@ -174,7 +174,7 @@ class FxAiVideoSplitFFmpeg:
             return ("",)
 
         if enable_head and not os.path.isfile(cover_img_path):
-            print(f"[FxAI视频分割] 警告：封面图片不存在，关闭片头功能")
+            print(f"[FxAI视频分割] 封面图片不存在，不做片头")
             enable_head = False
 
         total_sec = self._get_video_total_seconds(clean_video_path)
@@ -213,7 +213,7 @@ class FxAiVideoSplitFFmpeg:
 
         # =========【第一步：如果开启片头，只生成一次全局片头】=========
         if enable_head:
-            print(f"[FxAI视频分割] 开始生成全局片头视频，时长 {round(head_duration,4)}s")
+            print("[FxAI视频分割] 开始生成片头")
             cmd_head = self._build_global_head(
                 src_video=clean_video_path,
                 img_path=cover_img_path,
@@ -281,5 +281,5 @@ class FxAiVideoSplitFFmpeg:
             except Exception:
                 pass
 
-        print(f"[FxAI视频分割] 全部任务执行完毕，输出文件夹：{split_folder}")
+        print(f"[FxAI视频分割] 全部完成：{split_folder}")
         return (split_folder,)

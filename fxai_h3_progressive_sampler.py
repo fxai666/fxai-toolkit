@@ -182,7 +182,7 @@ class FxAiH3ProgressiveSampler:
 
         k = int(低清前缀步数)
         if k >= n_steps:
-            print(f"[凤希AI] 低清前缀步数 {k} 不小于总步数 {n_steps}，已收敛为 {n_steps - 1}（至少留 1 步高清收尾）")
+            print(f"[凤希AI] 低清步数调整为 {n_steps - 1}")
             k = n_steps - 1
         if k < 1:
             k = 1
@@ -191,8 +191,7 @@ class FxAiH3ProgressiveSampler:
         t, h, w = x_low.shape[-3:]
         h2, w2 = _target_hw(h, w, 放大倍数)
 
-        print(f"[凤希AI] 渐进采样 - 总 {n_steps} 步：低清 {k} 步 @ ({h},{w}) → "
-              f"抬升 {放大倍数}x（{抬升方式}）→ 高清 {n_steps - k} 步 @ ({h2},{w2})")
+        print(f"[凤希AI] 渐进采样：总 {n_steps} 步，抬升 {放大倍数}x")
 
         disable_pbar = not comfy.utils.PROGRESS_BAR_ENABLED
 

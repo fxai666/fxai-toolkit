@@ -223,7 +223,7 @@ class FxAiVideoLoad:
                             if f.lower().endswith(VIDEO_EXTENSIONS)], key=_natural_key)
             if not files:
                 raise RuntimeError(f"文件夹内无视频文件：{target}")
-            use = idx if idx >= 0 else 0      # -1 = 没指定索引，取第一个
+            use = idx if idx > -1 else 0      # -1 = 没指定索引，取第一个
             if use >= len(files):
                 raise RuntimeError(
                     f"视频索引越界：索引 {use}，该目录共 {len(files)} 个视频\n"

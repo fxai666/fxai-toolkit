@@ -83,7 +83,5 @@ class FxAiScaleSize:
             raise RuntimeError(f"源尺寸不合法：{sw}×{sh}")
 
         w, h = fit_max_side(sw, sh, 最大边长)
-        keep = "，未超过上限原样输出" if (w, h) == (sw, sh) else ""
-        print(f"📐 [凤希AI] 宽高缩放：{sw}×{sh} 最长边 {max(sw, sh)} "
-              f"→ 上限 {最大边长} → {w}×{h}{keep}")
+        print(f"📐 [凤希AI] 宽高缩放：{sw}×{sh} → {w}×{h}")
         return (w, h)

@@ -147,6 +147,7 @@ NODE_REGISTRY = [
     ("FxAiMiniMaxImageToVideoV2","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax图生视频V2"),
     ("FxAiMiniMaxResampleCond","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax二采正向条件"),
     ("FxAiMiniMaxVideoSaveV2", "fxai_minimax_video_save_v2",     "凤希AI - MiniMax视频保存V2"),
+    ("FxAiMiniMaxH3VideoSaveLatentRelay", "fxai_minimax_h3_video_save_latent_relay", "凤希AI - MiniMax H3视频保存（AV潜变量续接）"),
     ("FxAiVideoSaveV1",         "fxai_video_save",              "凤希AI - 视频保存V1"),
     ("FxAiMiniMaxBlockCache", "fxai_minimax_block_cache",       "凤希AI - MiniMax块缓存加速"),
     ("FxAiH3MultiGPU",        "fxai_multigpu.node",             "凤希AI - H3 多卡并行"),
@@ -275,7 +276,7 @@ try:
     from . import fxai_guard
     fxai_guard.install()
 except Exception as _exc:
-    print(f"❌[凤希AI] 异常守卫安装失败（不影响其他功能）：{_exc}")
+    print(f"❌[凤希AI] 异常守卫安装失败：{_exc}")
 
 # 人脸精修：Pick faces 选择器的后端路由（/h3_facerefine/scan|preview|preview_xy|videos）
 try:

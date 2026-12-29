@@ -46,7 +46,7 @@ class FxAiVideoSegmentLoad:
                 "起始帧": ("INT", {"default": 0, "min": 0,
                     "tooltip": "分段器掐头后的起点帧，接「视频分段器V1」的「起始帧」。\n"
                                "没掐头就是 0。不接这个，跳过初始段之后画面会从第 0 帧切起。"}),
-            }
+            },
         }
 
     def load_segment(self, 视频路径, 分段时长列表, 当前索引=0, 起始帧=0):
@@ -68,30 +68,43 @@ class FxAiVideoSegmentLoad:
         fps = info["fps"]
         # 和分段器同一套取整（四舍五入到帧），秒 → 帧来回一趟不丢帧
         counts = [max(1, round_half_up(value * fps)) for value in durations]
-        # 起点 = 掐头偏移 + 前面各段长度；不加上游的偏移，跳过初始段后会从第 0 帧切起
+        # 落盘起点 = 掐头偏移 + 前面各段落盘长度（分段器输出的就是落盘数组）
         start_frame = max(0, int(起始帧)) + sum(counts[:index])
         start_frame = min(start_frame, max(0, info["frames"] - 1))
 
+        # 场景续接（模型无关）：第 2 段起向前取多少帧，完全以统一接点
+        # scene_relay/<视频序号:03d>.pt 里 overlap_frames 实际张数为准（按 seg 配对），
+        # relay_overlap_frames(index) 与保存节点裁前读同一份文件、同一个字段。
+        # 首段 / 续接断开没有 PT 时一帧不向前取，直接按分段器给的本段帧数取
+        # （首段 17k+5 全量落盘）。这里不接任何模型的过渡帧数控件，也不做兜底。
+        try:
+            from fxai_scene_relay import relay_overlap_frames
+            pt_overlap = relay_overlap_frames(index)
+        except Exception as e:
+            print(f"[凤希AI] 续接帧数读取失败：{type(e).__name__}: {e}")
+            pt_overlap = 0
+        overlap = max(0, int(pt_overlap))
+        take_start = max(0, start_frame - overlap)
         # 末段可能被四舍五入顶出去，不超过视频实际帧数
-        take = max(1, min(counts[index], info["frames"] - start_frame))
+        take = max(1, min(counts[index] + overlap, info["frames"] - take_start))
+        if overlap > 0 and take < counts[index] + overlap:
+            print(f"[凤希AI] 第 {index + 1} 段源视频不足，只取 {take} 帧")
 
         print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} "
-              f"视频分段加载：第 {index + 1}/{total} 段 · 帧 {start_frame}~{start_frame + take - 1}"
-              f"（{take} 帧 / {durations[index]:.3f} 秒）")
+              f"加载第 {index + 1}/{total} 段视频，本场景 {durations[index]:g} 秒")
 
-        frames = decode_frame_range(path, start_frame, take, fps, info["width"], info["height"])
-        audio = decode_audio_range(path, start_frame, take, fps)
+        frames = decode_frame_range(path, take_start, take, fps, info["width"], info["height"])
+        audio = decode_audio_range(path, take_start, take, fps)
         actual = int(frames.shape[0])
         if actual != take:
-            print(f"[凤希AI] 第 {index + 1} 段计划 {take} 帧，实际解出 {actual} 帧"
-                  f"（视频尾段不足，或源帧率与容器标称不一致）")
+            print(f"[凤希AI] 第 {index + 1} 段计划 {take} 帧，实际解出 {actual} 帧")
 
         broadcast("scene_executing", {
             "current": index + 1,
             "total": total,
             "duration": durations[index],
             "frames": actual,
-            "message": f"开始渲染第 {index + 1}/{total} 个场景",
+            "message": f"开始渲染第 {index + 1}/{total} 个场景，本场景 {durations[index]:g} 秒",
         })
 
         return (frames, audio, actual)

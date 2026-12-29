@@ -14,8 +14,8 @@
   ① 直接填一个视频文件（如 fxai/video/sucai/002.mp4）→ 只读这个文件；
   ② 填一个目录 + 视频索引 → 取目录里排序后的第 N 个视频。
 写端段号规则（与 scene_relay 一致）：
-  返修第 N 段 → 续接段序号填 N → 写 scene_relay/N.pt（与保存节点同一套格式）。
-  即「第 N 段读 N.pt，接点来自第 N-1 段的成片」。
+  返修第 N 段 → 续接段序号填 N → 覆盖写 scene_relay/<N:03d>.pt（payload seg=N，与保存节点同一套格式）。
+  即「第 N 段按 seg=N 读 <N:03d>.pt，接点来自第 N-1 段的成片」。
 
 对外接口（技能/脚本可直接调，路由统一注册在 fxai_api_utils.py）：
   POST /fxai/scene-relay/ensure   seg, video[, index, frames, fps, force]
@@ -187,7 +187,7 @@ def ensure_relay(seg, video, index=-1, frames=1, fps=24, force=False):
         if int(meta.get("seg") or -1) == seg:
             return {"action": "skipped", "seg": seg, "path": path,
                     "existed": True, "relay": meta}
-        print("[凤希AI] 续接帧接口：%s 段号配对不符/损坏，重建" % path)
+        print("[凤希AI] 续接帧接口：%s 已更新为本段续接帧，重新生成" % path)
 
     frame_tensor, audio, video_path = extract_tail(video, index, frames, fps)
     pt_path = save_relay_from_video(seg, frame_tensor, audio, fps=int(fps), source=video_path)
@@ -341,8 +341,8 @@ class FxAiVideoRelayExtract:
                 "续接段序号": ("INT", {
                     "default": 0, "min": 0,
                     "tooltip": "这份接点给哪一段用（从 0 开始），接循环的 index。\n"
-                               "返修第 N 段就填 N：写 scene_relay/N.pt，\n"
-                               "图生视频V2 的「续接段序号」填同一个 N 就能读到。\n"
+                               "返修第 N 段就填 N：覆盖写 scene_relay/<N:03d>.pt（seg=N），\n"
+                               "图生视频V2 的「续接段序号」填同一个 N 就能按 seg 读到。\n"
                                "例如返修第 3 段、要接第 2 段成片 → 本节点填 3，视频路径指 002.mp4。"}),
                 "帧率": ("INT", {
                     "default": 24, "min": 1, "max": 120,
@@ -361,8 +361,7 @@ class FxAiVideoRelayExtract:
         if audio is None:
             audio = {"waveform": torch.zeros((1, 2, 0), dtype=torch.float32),
                      "sample_rate": AUDIO_SAMPLE_RATE}
-        print("[凤希AI] 视频反推续接帧完成：%s → %s（%d 帧）"
-              % (video_path, pt_path, actual))
+        print("[凤希AI] 反推续接帧完成：%d 帧" % actual)
         return (frames, audio, pt_path, video_path, actual)
 
     @classmethod

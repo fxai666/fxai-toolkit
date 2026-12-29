@@ -22,6 +22,7 @@ import comfy.nested_tensor
 import comfy.utils
 import node_helpers
 from fxai_image_utils import normalize_images
+import fxai_color_calibrate
 
 FPS = 24
 AUDIO_LATENT_FPS = 40
@@ -129,38 +130,29 @@ def _prepare_image(image, width, height, crop):
 
 
 def _tone_similarity(first, tail):
-    a = first[:1, ..., :3].to(torch.float32)
-    b = tail[:1, ..., :3].to(torch.float32)
-    la = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-    lb = 0.299 * b[..., 0] + 0.587 * b[..., 1] + 0.114 * b[..., 2]
-    h, w = la.shape[1], la.shape[2]
-    scale = 128.0 / max(h, w)
-    th, tw = max(1, round(h * scale)), max(1, round(w * scale))
-    sa = torch.nn.functional.interpolate(la[None], (th, tw), mode="area")[0, 0]
-    sb = torch.nn.functional.interpolate(lb[None], (th, tw), mode="area")[0, 0]
-    va = (sa - sa.mean()).reshape(-1)
-    vb = (sb - sb.mean()).reshape(-1)
-    denom = va.norm() * vb.norm()
-    if denom < 1e-6:
-        return 0.0
-    return float((va * vb).sum() / denom)
+    """复用公共相似度门禁，与自参考梯度校正同一判据。"""
+    return fxai_color_calibrate.tone_similarity(first, tail)
 
 
 def _match_first_to_tail(first, tail):
+    """首尾帧同时存在时的色阶折中：只保留「同场景才校」的门禁，
+    灰阶 / 对比度 / 色温 / 色调 / 饱和度统一走公共色彩标定工具。
+
+    首尾帧是相隔整段的两个不同时刻，只有明暗结构高度一致（同场景）才做折中；
+    换镜头 / 换场景交由 _tone_similarity 门禁拦下，不把首帧硬套到另一画面。
+    强度 0.5：两张都是用户给定的参考图，只向尾帧拉一半，保留各自意图。
+    最大偏移 40.8 灰阶 * 0.5 = 等效 ±20.4 灰阶，与旧口径一致。
+    """
     if _tone_similarity(first, tail) <= 0.9:
         return first
-    a = first.to(torch.float32)
-    b = tail.to(torch.float32)
-    la = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-    lb = 0.299 * b[..., 0] + 0.587 * b[..., 1] + 0.114 * b[..., 2]
-    ma, mb = la.mean(), lb.mean()
-    sa = (la - ma).square().mean().sqrt()
-    sb = (lb - mb).square().mean().sqrt()
-    gain = 1.0 + ((sb / sa.clamp_min(1e-4)).clamp(0.8, 1.25) - 1.0) * 0.5
-    delta = (mb - ma).clamp(-0.16, 0.16) * 0.5
-    if abs(delta) < 1.0 / 255.0 and abs(gain - 1.0) < 0.02:
+    out = fxai_color_calibrate.calibrate_sequence(
+        first[:1, ..., :3], tail[:1, ..., :3],
+        最大偏移=40.8, 匹配对比度=True, 匹配强度=0.5,
+        平滑窗口=1, 跳过前帧=0,
+    )
+    if out is None or out is first:
         return first
-    return ((a - ma) * gain + ma + delta).clamp_(0.0, 1.0).to(first.dtype)
+    return out.to(first.dtype)
 
 
 def adapt_canvas(width, height):
@@ -221,6 +213,49 @@ def _fit_audio_latent(encoded, template):
         pad = encoded.new_zeros((*encoded.shape[:-1], target_t - encoded.shape[-1]))
         encoded = torch.cat((encoded, pad), dim=-1)
     return encoded.to(device=template.device, dtype=template.dtype)
+
+
+def _relay_payload_to_av_latent(payload, video_vae, audio_vae, template_video, template_audio):
+    """把统一续接接点（末尾 5 帧像素 + 音轨）按需转成 AV latent 前缀。
+
+    写端只存像素与波形，不落 AV latent、不做 VAE 往返；这里由读端按本段尺寸和 VAE 编码：
+      video -> 末尾 RELAY_LATENT_T(2) 个 video token（对应 5 帧）
+      audio -> 末尾 RELAY_AUDIO_T(8) 个 audio token（无音频VAE 或音轨为 None 则 None）
+    编码失败返回 (None, None)，由调用方按无前缀继续。
+    """
+    from fxai_scene_relay import RELAY_LATENT_T, RELAY_AUDIO_T, RELAY_OVERLAP_FRAMES
+    frames = payload.get("frames")
+    if frames is None or frames.shape[0] == 0 or video_vae is None:
+        return None, None
+    count = int(payload.get("overlap_frames") or RELAY_OVERLAP_FRAMES)
+    count = min(count, int(frames.shape[0]))
+    tail = _resize(frames[-count:], template_video.shape[4] * 16,
+                   template_video.shape[3] * 16, "disabled")
+    try:
+        z = video_vae.encode(tail)
+        if (z.ndim != 5 or z.shape[0] != template_video.shape[0]
+                or z.shape[1] != template_video.shape[1]
+                or z.shape[3] != template_video.shape[3]
+                or z.shape[4] != template_video.shape[4]
+                or z.shape[2] < 1):
+            return None, None
+        rv = z[:, :, -min(RELAY_LATENT_T, int(z.shape[2])):, :, :].to(
+            device=template_video.device, dtype=template_video.dtype)
+    except Exception as e:
+        print("[凤希AI] 续接前缀视频编码失败：%s: %s" % (type(e).__name__, e))
+        return None, None
+
+    ra = None
+    audio = payload.get("audio")
+    if audio_vae is not None and isinstance(audio, dict) and "waveform" in audio:
+        try:
+            enc = _encode_ref_audio(audio_vae, audio)[0]
+            if enc.ndim == 4 and enc.shape[1:-1] == template_audio.shape[1:-1]:
+                k = min(RELAY_AUDIO_T, int(enc.shape[-1]))
+                ra = enc[..., -k:].to(device=template_audio.device, dtype=template_audio.dtype)
+        except Exception as e:
+            print("[凤希AI] 续接前缀音频编码失败：%s: %s" % (type(e).__name__, e))
+    return rv, ra
 
 
 def _lock_source_audio(latent, audio_vae, audio):
@@ -284,18 +319,28 @@ class FxAiMiniMaxImageToVideoV2:
                 "参考视频音频": ("AUDIO", {
                     "tooltip": "参考视频的原音轨，配对成 <Audio 1>（标签排在 <Video 1> 之前）"}),
                 "接缝首帧": ("IMAGE", {
-                    "tooltip": "上一段生成结果的末帧：只作第 0 帧的几何锚点（AddGuide），\n"
-                               "让分段接缝两侧画面连续（色调/姿态不跳）。\n"
-                               "**不占 <Picture N> 序号** —— 提示词里的 <Picture 1> 永远还是角色参考图，\n"
-                               "所以段数再多身份也不会逐段漂。不接则没有接缝锚点，两侧画面可能跳变。"}),
-                # ↓ 场景续接没有开关：上一段勾了「场景续接」才会留下 <本序号>.pt，
-                # 文件在就接、不在就硬切。判断只发生在写端，读取端不重复判断。
+                    "tooltip": "上一段生成结果的末帧：接了「参考视频」时拼到参考视频最前面作为开场引导帧\n"
+                               "（软引导，不钉第 0 帧关键帧、不占 <Picture N> 序号）；\n"
+                               "没接「参考视频」时退回旧行为，只作第 0 帧几何锚点（AddGuide）。"}),
+                # ↓ 场景续接开关在写端（保存节点）：勾上才按「视频序号+1」写 <段号:03d>.pt，
+                # 读端按本段序号找同名 PT + seg 配对，不重复判断。一份像素+音轨按需转成各用途。
                 "续接段序号": ("INT", {
                     "default": 0, "min": 0,
-                    "tooltip": "当前是第几段（从 0 开始），接循环的 index。\n"
-                               "节点按本序号读 fxai/video/scene_relay/<本序号>.pt：\n"
-                               "文件在 = 上一段勾了「场景续接」，本段接着它生成；\n"
-                               "文件不在 = 硬切，打一句日志，不报错。第 0 段前面没段，自然读不到。"}),
+                    "tooltip": "当前是第几段（从 0 开始），接循环的「实际索引」。\n"
+                               "节点读 fxai/video/scene_relay/<续接段序号:03d>.pt（上一段末尾 5 帧 + 音轨）：\n"
+                               "保存节点按「视频序号+1」写同名 PT，如第 1 段写 001.pt、第 2 段写 002.pt。\n"
+                               "强度 < 1 时按需用 VAE 编码成 AV latent 写前缀，\n"
+                               "强度 = 1 时不做 AV latent 前缀，完全不锁前 5 帧。\n"
+                               "任何强度都不从续接点取帧做 K 帧锚定。\n"
+                               "按段号一对一读写，单独重跑某一段不会覆盖自己下轮要读的接点。\n"
+                               "第 0 段前面没段，自然读不到。"}),
+                "续接重绘强度": ("FLOAT", {
+                    "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05,
+                    "tooltip": "仅当强度 < 1 且命中本段对应接点 <续接段序号:03d>.pt 时，才按需 VAE 编码并写续接前缀锁前 5 帧：\n"
+                               "0=逐值钉死（严格无缝，但上一段偏色会累积）；\n"
+                               "0.5=50% 模型重绘 + 50% 续接帧原值；\n"
+                               "1=不读续接 latent 前缀、不锚第 0 帧，完全由模型重绘，仅保留参考角色图软引导。\n"
+                               "角色替换建议 1.0（避免逐段锐化累积），接缝有台阶时降到 0.35~0.5。"}),
             }
         }
 
@@ -307,13 +352,62 @@ class FxAiMiniMaxImageToVideoV2:
     def run(self, CLIP模型, 视频VAE, 提示词, 宽度, 高度, 帧数,
             音频VAE=None, 首帧图片=None, 尾帧图片=None, 参考图片列表=None, 参考音频列表=None,
             外置音频=None, 音频模式="音色参考", 参考视频=None, 参考视频音频=None,
-            接缝首帧=None, 续接段序号=0):
+            接缝首帧=None, 续接段序号=0, 续接重绘强度=0.5):
         latent, frame_count = _empty_av_latent(宽度, 高度, 帧数)
         _t0 = time.perf_counter()
         _marks = []
 
         def _mark(name):
             _marks.append((name, time.perf_counter()))
+
+        # 场景续接 AV latent 前缀：写端按「视频序号+1」落 <段号:03d>.pt（末尾 5 帧像素 + 音轨），
+        # 仅当「续接重绘强度 < 1」且命中该接点时，才按需 VAE 编码成 AV latent 写入前缀锁前 5 帧，
+        # noise_mask 按「续接重绘强度」让前缀参与重绘。
+        # 强度 == 1 表示前 5 帧完全由模型重绘：连文件检查都不做，直接跳过，不锁帧。
+        # 命中后跳过像素续接帧的 K 帧硬锚，避免同一接缝被双重约束。
+        prefix_redraw = max(0.0, min(1.0, float(续接重绘强度)))
+        relay_latent_used = False
+        if prefix_redraw < 1.0:
+            try:
+                from fxai_scene_relay import load_relay_payload
+                relay_payload = load_relay_payload(int(续接段序号), log=True)
+                if relay_payload is not None:
+                    video_tpl, audio_tpl = latent["samples"].unbind()
+                    relay_video, relay_audio = _relay_payload_to_av_latent(
+                        relay_payload, 视频VAE, 音频VAE, video_tpl, audio_tpl)
+                else:
+                    relay_video, relay_audio = None, None
+            except Exception as e:
+                relay_video, relay_audio = None, None
+                print("[凤希AI] 续接接点读取失败：%s: %s" % (type(e).__name__, e))
+            if relay_video is not None:
+                try:
+                    video, audio = latent["samples"].unbind()
+                    rv = relay_video.to(device=video.device, dtype=video.dtype)
+                    if (rv.shape[0] == video.shape[0] and rv.shape[1] == video.shape[1]
+                            and rv.shape[3] == video.shape[3] and rv.shape[4] == video.shape[4]
+                            and rv.shape[2] <= video.shape[2]):
+                        video[:, :, :rv.shape[2], :, :] = rv
+                        video_mask = torch.ones_like(video)
+                        # 续接重绘强度：0=逐值钉死，1=完全重绘（此处必 < 1），
+                        # 0.5=50% 模型新结果 + 50% 续接帧原值（角色替换下让前缀更快贴合目标角色）
+                        video_mask[:, :, :rv.shape[2], :, :] = prefix_redraw
+                        if 音频模式 != "原音频" and relay_audio is not None:
+                            ra = relay_audio.to(device=audio.device, dtype=audio.dtype)
+                            if ra.shape[1:-1] == audio.shape[1:-1] and ra.shape[-1] <= audio.shape[-1]:
+                                audio[:, :, :, :ra.shape[-1]] = ra
+                                audio_mask = torch.ones_like(audio)
+                                audio_mask[:, :, :, :ra.shape[-1]] = 0.0
+                            else:
+                                audio_mask = torch.ones_like(audio)
+                        else:
+                            # 原音频模式：音频通道随后由 _lock_source_audio 整段锁为源音频
+                            audio_mask = torch.zeros_like(audio)
+                        latent["samples"] = comfy.nested_tensor.NestedTensor((video, audio))
+                        latent["noise_mask"] = comfy.nested_tensor.NestedTensor((video_mask, audio_mask))
+                        relay_latent_used = True
+                except Exception as e:
+                    print("[凤希AI] 续接前缀写入失败：%s: %s" % (type(e).__name__, e))
 
         if 音频模式 == "原音频":
             if 音频VAE is None:
@@ -328,9 +422,8 @@ class FxAiMiniMaxImageToVideoV2:
         ref_blocks = []
         keyframes = []
         ref_images = []
-        # 第 0 帧的几何锚定位只有一个：首帧图先占着，续接帧读到时**替换**它。
-        # ref_images（<Picture N> 图片引用）完全不动 —— 首帧/尾帧/参考图的取值规则不变，
-        # 续帧只做 keyframes 几何锚定，不占 Picture 序号。
+        # keyframes 只由显式的「首帧图片 / 尾帧图片」决定；续接点不再占关键帧位。
+        # ref_images（<Picture N> 图片引用）完全不动 —— 首帧/尾帧/参考图的取值规则不变。
         frame0_pos = None
         first = 首帧图片[:1, ..., :3] if 首帧图片 is not None else None
         tail = 尾帧图片[:1, ..., :3] if 尾帧图片 is not None else None
@@ -347,40 +440,13 @@ class FxAiMiniMaxImageToVideoV2:
             img = _prepare_image(tail, 宽度, 高度, "center")
             keyframes.append({"resolved_frame_index": frame_count - 1, "image": img, "image_src": src, "crop": "center"})
             ref_images.append(img)
-        # 场景续接：判断只在写端（上一段勾了「场景续接」才留下 <续接段序号>.pt）。
-        # 这里只看文件在不在：在就锚第 0 帧，不在就硬切。不重复判断，避免两端口径打架。
+        # 🔴 场景续接**不再读 1 帧做 K 帧锚定**：续接只有一条路——
+        #   强度 < 1 且命中本段接点 <续接段序号:03d>.pt → 上面已按需编码成 AV latent 前缀（前 5 帧）；
+        #   强度 = 1 → 不读接点，完全由模型重绘，仅保留参考角色图软引导。
+        # 任何情况下都不再从续接点取帧写进 keyframes，避免第 0 帧被双重约束。
         # ref_images / <Picture N> / <Video N> 一律不碰，不新增槽位。
-        guide_frames, guide_audio, guide = None, None, None
-        try:
-            from fxai_scene_relay import load_relay
-            guide_frames, guide_audio = load_relay(int(续接段序号))
-        except Exception as e:
-            print("[凤希AI] 场景续接读取失败（按无引导继续）：%s: %s" % (type(e).__name__, e))
-
-        if guide_frames is not None and guide_frames.shape[0] > 0:
-            # 🔴 续帧只传**最后 1 帧**，不铺满 5 帧。
-            # 5 帧铺满会把上一段的旧场景连着 5 个时间点一起钉进 DiT 硬条件，
-            # 换场景时新场景压不过去；单帧只锚第 0 帧的接缝画面，之后交给提示词。
-            # 单帧没有帧间亮度差，不需要 _flatten_luma 拉平。
-            tail = guide_frames[-1:]
-            guide = _resize(tail[..., :3], 宽度, 高度, "disabled")
-            kf_latent = 视频VAE.encode(guide)
-            # 二采用原始分辨率的那 1 帧；image_src 用原始尺寸而非缩小版，
-            # 避免 ResampleCond 把「缩一半」的图放大回成片尺寸、抹掉材质高频细节。
-            guide_src = tail[..., :3]
-            kf = {"resolved_frame_index": 0, "latent": kf_latent,
-                  "image_src": guide_src, "crop": "disabled"}
-            # 续帧音轨不进 K 帧：音频一旦编成 kf["audio_latent"] 走 cond_audio 条件行，
-            # 模型会把这段引导声音渲染出来，接缝处「噔」一下。K 帧只做画面几何锚定。
-            # 替换首帧图占的第 0 帧几何锚定位；没读过续帧时保持原行为
-            if frame0_pos is not None:
-                keyframes[frame0_pos] = kf
-            else:
-                frame0_pos = len(keyframes)
-                keyframes.append(kf)
-            _mark("续接引导帧VAE编码(%d帧)" % guide.shape[0])
-        elif 接缝首帧 is not None and frame0_pos is None:
-            # 旧的单帧接缝：同样只占第 0 帧，首帧图在时让位给它
+        if 接缝首帧 is not None and frame0_pos is None and 参考视频 is None and not relay_latent_used:
+            # 没接参考视频且未命中续接 latent 时的旧单帧接缝：只占第 0 帧，首帧图在时让位给它
             src = 接缝首帧[:1, ..., :3]
             img = _prepare_image(接缝首帧, 宽度, 高度, "disabled")
             frame0_pos = len(keyframes)
@@ -413,6 +479,12 @@ class FxAiMiniMaxImageToVideoV2:
                 cw = max(CANVAS_MULTIPLE, round(vw / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
                 ch = max(CANVAS_MULTIPLE, round(vh / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
             frames = _resize(参考视频, cw, ch, "disabled")
+            # 接缝首帧拼到参考视频最前面作开场软引导：不进 keyframes 硬锚第 0 帧，
+            # 也不占 <Picture N> 序号；已命中续接前缀时不再拼，避免重复插帧。
+            if 接缝首帧 is not None and not relay_latent_used:
+                seam = _resize(接缝首帧[:1, ..., :3], cw, ch, "disabled")
+                frames = torch.cat((seam, frames), dim=0)
+                print("[凤希AI] 已拼入接缝首帧")
             # 参考视频不能比要生成的片子还长
             if frames.shape[0] > frame_count:
                 frames = frames[:frame_count]
@@ -429,9 +501,7 @@ class FxAiMiniMaxImageToVideoV2:
                 ref_items.append({"type": "audio"})
             # 文本编码器按 2fps 看视频，带时间戳
             sample_idx = list(range(0, frames.shape[0], FPS // 2))
-            if _NO_TEXT_VIDEO:
-                print("[凤希AI] 参考视频不进文本编码（只走 VAE latent 通道）")
-            else:
+            if not _NO_TEXT_VIDEO:
                 ref_items.append({
                     "type": "video",
                     "data": frames[sample_idx],

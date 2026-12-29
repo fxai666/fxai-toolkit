@@ -29,11 +29,31 @@ TAIL_MERGE_AUTO_SHORT = 3.0
 TAIL_MERGE_AUTO_LONG_DUR = 10.0
 
 
+# MiniMax H3 分段续接固定占用 2 个 video latent token = 5 帧（17k 推进 + 5 = 17k+5 合法窗口）
+H3_RELAY_FRAMES = 5
+
+
 def align_down_h3(frames):
     """最大的 17k+5 <= frames（MiniMax H3 合法帧数网格）。"""
     if frames < 5:
         return 5
     return 17 * ((frames - 5) // 17) + 5
+
+
+def align_down_17(frames):
+    """最大的 17k <= frames。"""
+    return 17 * (max(0, int(frames)) // 17)
+
+
+def h3_step_frames(frames, 分段续接=False):
+    """MiniMax 推进步长：分段续接只是开关，公式固定。
+
+    分段续接 = False：普通分段，按 17k+5 向下对齐。
+    分段续接 = True ：推进固定 17k = align_down_17(frames)，首段固定 17k+5 = 推进 + H3_RELAY_FRAMES。
+                     实际续接张数以本段接点 <视频序号:03d>.pt 的 overlap_frames（按 seg 配对）为准；
+                     取帧端相对落盘起点向前取、凑成 17k+5 生成窗口，保存裁前同样张数回到 17k。
+    """
+    return max(17, align_down_17(frames)) if 分段续接 else max(5, align_down_h3(frames))
 
 
 def align_down_ltx(frames):
@@ -48,19 +68,27 @@ def round_half_up(value):
     return int(math.floor(float(value) + 0.5))
 
 
-def segment_frames(avg_dur, fps, model):
-    """每段帧数（直接就是源视频帧数，生成与保存按同一张数一一对应）。
+def segment_frames(avg_dur, fps, model, 分段续接=False):
+    """每段落盘帧数（推进步长），生成与保存按同一张数一一对应。
 
     标准      平均分段时长 × 源帧率，四舍五入到帧
     LTX       同上，再向下对齐到 8k+1
     MiniMax   平均分段时长 × 源帧率，向下对齐到 17k+5
+
+    分段续接 = True（MiniMax 分段续接模式）：推进固定 17k、
+    首段固定 17k+5（推进 + H3_RELAY_FRAMES）全量落盘、其余各段按 17k 落盘；
+    取帧端按本段接点 <视频序号:03d>.pt 实际张数相对落盘起点向前取，凑成 17k+5 生成窗口，
+    保存裁前同样张数回到 17k。
+    分段续接 = False = 普通 17k+5 分段。
+    其他模型分支保持原算法，后续按模型扩展各自的续接口径。
     """
     name = str(model or "").strip().lower()
+    raw = round_half_up(avg_dur * fps)
     if name in ("minimax", "minimax h3", "h3"):
-        return max(5, align_down_h3(round_half_up(avg_dur * fps)))
+        return h3_step_frames(raw, 分段续接)
     if name == "ltx":
-        return max(1, align_down_ltx(round_half_up(avg_dur * fps)))
-    return max(1, round_half_up(avg_dur * fps))
+        return max(1, align_down_ltx(raw))
+    return max(1, raw)
 
 
 def parse_keyframe_list(value):
@@ -94,11 +122,17 @@ def resolve_tail_merge_seconds(avg_dur, model=None, explicit=None):
 
 
 def build_frame_segments(total_frames, fps, keyframes, skip_initial, include_tail,
-                         avg_split, avg_dur, model, tail_merge=None):
+                         avg_split, avg_dur, model, tail_merge=None, 分段续接=False):
     """返回 [(start_frame, frame_count), ...]。
 
     段与段首尾相接：下一段的 start 永远等于上一段的 start+count。
     循环取完既不漏帧，也不会把上一段的尾帧再当成下一段的首帧。
+
+    分段续接 = True（MiniMax 分段续接）：推进固定 17k，
+    首段固定 17k+5（推进 + H3_RELAY_FRAMES）全量落盘、其余各段按 17k 落盘；
+    末段合并仍按「末段合并秒数」老规则走（不足阈值并入倒数第二段）。
+    取帧端按本段接点 <视频序号:03d>.pt 实际张数相对落盘起点向前取、凑成 17k+5 生成窗口，
+    保存裁前同样张数回到 17k。
     """
     fps = max(float(fps), 1e-6)
     total_frames = max(1, int(total_frames))
@@ -130,14 +164,21 @@ def build_frame_segments(total_frames, fps, keyframes, skip_initial, include_tai
     # 平均分段只在「跳过首段/去掉尾段」之后的区间里重新等分
     span_start = segments[0][0]
     span_end = segments[-1][0] + segments[-1][1]
-    step = segment_frames(avg_dur, fps, model)
+    step = segment_frames(avg_dur, fps, model, 分段续接)
+    relay_on = bool(分段续接) and str(model or "").strip().lower() in ("minimax", "minimax h3", "h3")
 
+    # 分段续接：首段按 17k+5（step + H3_RELAY_FRAMES）全量落盘，其余各段按 17k（step）推进。
+    # 推进步长 17k、首段单独加 H3_RELAY_FRAMES；
+    # 末段合并仍按「末段合并秒数」原规则走，不额外截断源视频尾部。
     out = []
     cursor = span_start
+    first = True
     while cursor < span_end:
-        take = min(step, span_end - cursor)
+        take = (step + H3_RELAY_FRAMES) if (relay_on and first) else step
+        take = min(take, span_end - cursor)
         out.append((cursor, take))
         cursor += take
+        first = False
 
     # 末段太短并入前一段。阈值由「末段合并秒数」决定：
     #   自动(-1)：>10 秒按 5 秒，否则 3 秒；
@@ -364,7 +405,7 @@ def transcode_hevc_to_h264(src_path, dst_path):
         if proc.returncode == 0 and os.path.exists(dst_path) and os.path.getsize(dst_path) > 0:
             print(f"[凤希AI] H265→H264 已用 GPU(NVENC) 转码：{dst_path}")
             return True
-        print(f"[凤希AI] NVENC 转码失败（ffmpeg 返回 {proc.returncode}），回退 CPU libx264：{proc.stderr.strip()[:300]}")
+        print(f"[凤希AI] NVENC 转码失败，改用 CPU（ffmpeg 返回 {proc.returncode}）")
         return _transcode_cpu(src_path, dst_path)
     return _transcode_cpu(src_path, dst_path)
 
@@ -386,7 +427,7 @@ def _transcode_cpu(src_path, dst_path):
         print(f"[凤希AI] H265→H264 转码执行异常：{e}")
         return False
     if proc.returncode != 0:
-        print(f"[凤希AI] H265→H264 转码失败（ffmpeg 返回 {proc.returncode}）：{proc.stderr.strip()[:500]}")
+        print(f"[凤希AI] H265→H264 转码失败：ffmpeg 返回 {proc.returncode}")
         return False
     return os.path.exists(dst_path) and os.path.getsize(dst_path) > 0
 

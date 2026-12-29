@@ -8,7 +8,7 @@
 
 import datetime
 
-from fxai_prompt_list_utils import preview_text, parse_prompt_rows
+from fxai_prompt_list_utils import parse_prompt_rows
 
 
 class FxAiPromptList:
@@ -33,10 +33,9 @@ class FxAiPromptList:
         total = len(lines)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if total == 0:
-            print(f"[凤希AI] {now} 多行提示词：清单还是空的，请先在节点里写上提示词")
+            print(f"[凤希AI] {now} 多行提示词：清单是空的")
         else:
-            with_img = sum(1 for images in ref_images if images.strip())
-            print(f"[凤希AI] {now} 多行提示词：已载入 {total} 条，其中 {with_img} 条配有参考图；第 1 条：{preview_text(lines[0])}")
+            print(f"[凤希AI] {now} 多行提示词：已载入 {total} 条")
         return (lines, total, ref_images)
 
     @classmethod

@@ -89,7 +89,7 @@ class FxAiSingleAudioProc:
 
         分段时长 = [float(s) for s in 分段时长列表]
         
-        if 当前索引 >= 0 and 当前索引 < len(分段时长):
+        if 当前索引 > -1 and 当前索引 < len(分段时长):
             时长 = 分段时长[当前索引]
             if 时长 > total_seconds:
                total_seconds = 时长

@@ -100,10 +100,9 @@ def _comfy_outputs_cache():
                 else getattr(obj, "outputs", None)
             if cand is not None and hasattr(cand, "ram_release"):
                 _OUTPUTS_CACHE = cand
-                print(f"[凤希AI] 已接上 ComfyUI 执行缓存（{type(cand).__name__}），"
-                      f"完整清理可以直接淘汰当前 prompt 的输出")
+                print("[凤希AI] 已接上执行缓存")
                 return cand
-        print("[凤希AI] 未找到 ComfyUI 执行缓存，完整清理退化为 gc + malloc_trim")
+        print("[凤希AI] 没找到执行缓存，只做内存回收")
     except Exception as e:
         print(f"[凤希AI] 查找执行缓存出错：{type(e).__name__}: {e}")
     return None
@@ -240,7 +239,7 @@ def release_after_save(index=-1):
     :param index: 当前段索引，就是节点里现成的「视频序号」；只用于日志，不影响是否清理
     :return: (是否做了清理, 是否属于完整清理) —— 正常路径恒为 (True, True)
     """
-    段号 = index + 1 if index >= 0 else None
+    段号 = index + 1 if index > -1 else None
     label = f"第 {段号} 段" if 段号 else "本次"
     try:
         # unload_models 恒为 False：分段循环里不碰模型权重，这是硬规矩。
@@ -249,22 +248,13 @@ def release_after_save(index=-1):
         before = info.get("rss_before")
         if before is not None:
             after = float(info.get("rss_after") or 0.0)
-            freed = float(info.get("cache_freed") or 0.0)
-            # 常驻内存的降幅才是「真正还给系统」的量；清掉的缓存大部分只是腾空在
-            # 进程内部给下一段复用，两个数字不能相加，别加在一起报。
             back = max(0.0, before - after)
-            detail = (f"踢掉 {freed:.1f}G 旧帧（腾空给下一段复用）；" if freed > 0
-                      else "没找到执行缓存，只做了内存回收；")
-            print(f"[凤希AI] {label}已保存｜清理缓存：{detail}"
-                  f"进程内存 {before:.1f}G → {after:.1f}G，"
-                  f"实际还给系统 {back:.1f}G，耗时 {info.get('elapsed', 0):.1f}s")
-            if not info.get("trimmed"):
-                print("[凤希AI]   · 本次未能把空闲内存还给系统，下一段可能继续涨")
+            print(f"[凤希AI] {label}已保存｜内存 {before:.1f}G → {after:.1f}G，还给系统 {back:.1f}G")
         else:
-            print(f"[凤希AI] {label}已保存｜清理缓存完成")
+            print(f"[凤希AI] {label}已保存")
         return True, True
     except Exception as e:
-        print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
+        print(f"[凤希AI] 自动清理缓存失败：{type(e).__name__}: {e}")
         return False, True
 
 
@@ -298,10 +288,9 @@ class FxAiReleaseResources:
             info = release_resources(unload_models=卸载所有模型, empty_cuda=清空CUDA显存,
                                      deep=完整清理)
             if 完整清理 and info and info.get("rss_before") is not None:
-                print(f"[凤希AI] ✅ 资源释放完成！常驻 "
-                      f"{info['rss_before']:.1f}G → {info['rss_after']:.1f}G")
+                print(f"[凤希AI] 资源释放完成：{info['rss_before']:.1f}G → {info['rss_after']:.1f}G")
             else:
-                print("[凤希AI] ✅ 资源释放完成！")
+                print("[凤希AI] 资源释放完成")
         except Exception as e:
             print(f"[凤希AI] 释放出错：{str(e)}")
 

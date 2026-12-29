@@ -64,7 +64,7 @@ def _bc(event, data):
         if fxai_task_store is not None:
             fxai_task_store.broadcast(event, data)
     except Exception as exc:
-        print(f"[凤希AI] 广播 {event} 失败（不影响出图）：{exc}")
+        print(f"[凤希AI] 广播 {event} 失败：{exc}")
 
 
 
@@ -80,7 +80,7 @@ def _bc_done(result, t0, evt=None):
             rep = str(result[1])
         head = [ln for ln in rep.splitlines() if ln.strip()][:3]
         dt = time.time() - t0
-        msg = f"人脸精修 完成：{dt:.1f}s"
+        msg = f"人脸精修完成：{dt:.1f}s"
         print(f"[凤希AI] {msg}", flush=True)
         _bc(evt or _EVT_DONE, {
             "message": msg,

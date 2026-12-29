@@ -3,24 +3,37 @@
 # 商用需购买商业授权
 
 """
-场景续接帧：段间引导帧的落盘读写工具。
+场景续接点：段间引导帧的统一落盘读写工具。
 
-被两个节点内部调用，不作为独立节点暴露：
-  - FxAiMiniMaxVideoSaveV2：存本段视频时，把末尾 N 帧 + 对应音轨另存一份
-  - FxAiMiniMaxImageToVideoV2：按段序号读上一段的续帧（文件在就接，不在就硬切）
+被多个节点内部调用，不作为独立节点暴露：
+  - FxAiMiniMaxVideoSaveV2 / FxAiMiniMaxH3VideoSaveLatentRelay：存本段时落末尾帧 + 音轨
+  - FxAiVideoSegmentLoad / FxAiColorCalibrate：读 overlap_frames 决定向前多取几帧、裁前几帧
+  - FxAiMiniMaxImageToVideoV2：读 frames 替换参考视频前 5 帧 / 锚第 0 帧 / 按需转 AV latent
+  - FxAiVideoRelayExtract：视频反推续接帧的写入与查询
 
-命名约定（写端 +1、读端不加，两边按段序号严格配对）：
-  目录固定 fxai/video/scene_relay/，全局共用。
-  第 N 段写 → scene_relay/<N+1>.pt  （给下一段用）
-  第 N 段读 → scene_relay/<N>.pt    （上一段写的）
-  第 0 段读 000.pt 不存在 → 静默跳过。
+🔴 统一格式（2026-12-29 起）：所有写端共用一种 payload（由 _write_relay_payload 产出），
+不再区分 1 帧/5 帧/AV latent 三套文件，按段号命名 scene_relay/<seg:03d>.pt：
+  {
+      "frames": [T, H, W, 3] 末尾 RGB 像素张量,
+      "audio":  {"waveform": ..., "sample_rate": ...} 对应尾部音轨（没有则为 None）,
+      "fps": int,
+      "seg": 这份文件供第几段读,
+      "from_seg": 哪一段写出来的,
+      "source": 成片文件名,
+      "at": 写入时刻,
+      "overlap_frames": 仅「向前多取、落盘要裁掉」的续接重叠帧数（如 5）；
+                        1 帧锚 / 反推提取不写此字段
+  }
+各读端按需自己转换：要像素直接用 frames，要 AV latent 前缀就用视频 VAE
+编码 frames 末尾 5 帧、音频 VAE 编码 audio 末尾片断，无需再在写端做 VAE 往返。
 
-两个关键约定（别改，改了就会错乱）：
-  1. **判断只在写端**：表格里「场景续接」勾在第 N 行 = 第 N 段与第 N+1 段之间要续。
-     勾 → 写 <N+1>.pt；不勾 → 删 <N+1>.pt。读端只看文件在不在，不重复判断，
-     两端口径只有一个，不会出现「勾了不接 / 没勾却接上」。
-  2. 文件里带 seg（本文件供第几段读），读端校验不一致就跳过，
-     防止手工改名或跨批次残留的错位文件被当成上一段。
+按段号命名 + seg 严格配对：
+  第 N 段保存（视频序号 N）写 <N+1:03d>.pt（seg=N+1），第 N+1 段读 <N+1:03d>.pt；
+  读写各管各的文件，单独重跑某一段不会覆盖自己下轮要读的接点。
+  读端核对 payload 的 seg == 当前续接段序号，对不上就按独立生成。
+
+判断只在写端：表格里「场景续接」勾在第 N 行 = 第 N 段与第 N+1 段之间要续。
+  勾 → 写 <N+1:03d>.pt（seg=N+1）；不勾 → 只删 <N+1:03d>.pt（存在才删）。读端按段号找文件 + seg 配对。
 
 用 .pt 而不是 mp4：内存张量直接落盘，零损失、无 YUV 往返，音轨同存。
 N 帧对齐到 H3 合法网格 17k+5（5, 22, 39, 56...）。
@@ -34,25 +47,56 @@ import torch
 from fxai_minimax_video_save_v2 import get_video_dir
 
 RELAY_SUBDIR = "scene_relay"
-RELAY_FRAMES = 1   # V2 只用最后 1 帧锚第 0 帧；多存只增体积，不增效果
+RELAY_FRAMES = 1   # 老 V2 保存节点：只存末尾 1 帧锚第 0 帧
+# 末尾 5 帧 AV latent 续接（官方 LightX2V 5 帧重叠口径）：
+# H3 的 FRAME_PER_TOKEN=(1,4,4,4,4)、FRAME_RESCALE=5/3，末尾 2 个 video latent token
+# 的时间跨度 = 5/3*(1+4) = 25/3 = 5 个像素帧 * 5/3，正好对应末尾 5 帧；
+# 音频 latent 40Hz / 24fps，5 帧 ≈ 8 个 audio_t。
+# 统一存像素后，这两个常量供读端按需把 5 帧像素 + 音轨转回 AV latent。
+RELAY_OVERLAP_FRAMES = 5
+RELAY_LATENT_T = 2
+RELAY_AUDIO_T = 8
+
+_LEGACY_SUFFIXES = ("_frames", "_latent")   # 旧三套格式的后缀，清理时顺手移除
 
 
-def _relay_path(段序号):
-    # get_video_dir 带子目录参数时会 makedirs
+def _relay_path(段序号, suffix=""):
+    """按段号返回接点路径：<段号:03d>.pt（如第 1 段读 001.pt、第 2 段写 002.pt）。
+
+    suffix 仅为兼容旧调用签名保留，不参与命名。
+    """
     target = get_video_dir(RELAY_SUBDIR)
     return os.path.join(target, "%03d.pt" % int(段序号))
 
 
-def clear_relay(段序号):
-    """删掉本段本该给下一段留的续帧文件（<段序号+1>.pt）。
+def _remove_legacy(path, also_log=False):
+    """清掉旧三套格式留下的 <NNN>_frames.pt / <NNN>_latent.pt。"""
+    stem, ext = os.path.splitext(path)
+    for sfx in _LEGACY_SUFFIXES:
+        old = stem + sfx + ext
+        if os.path.isfile(old):
+            os.remove(old)
+            if also_log:
+                print("[凤希AI] 清理旧格式续接接点：%s" % old)
 
-    「场景续接」不勾时调用：接缝标在本段，本段之后不要续，
-    就把本段该留的接点删掉，下一段读不到自然硬切。与 save_relay 同号，各段各清各的。
-    """
+
+def clear_relay(段序号):
+    """只删「视频序号+1」那一份接点（存在才删），及它的旧格式后缀残留。"""
     path = _relay_path(int(段序号) + 1)
     if os.path.isfile(path):
         os.remove(path)
-        print("[凤希AI] 场景续接关闭：清理残留续帧 %s" % path)
+        print("[凤希AI] 清理残留续接帧：%s" % path)
+    _remove_legacy(path, also_log=True)
+
+
+def clear_relay_latent(段序号):
+    """兼容别名：统一格式后 latent 不再单独成文件，直接清对应段接点。"""
+    clear_relay(段序号)
+
+
+def clear_relay_frames(段序号):
+    """兼容别名：统一格式后图片不再单独成文件，直接清对应段接点。"""
+    clear_relay(段序号)
 
 
 def _align_h3(n):
@@ -67,22 +111,21 @@ def _flatten_luma(frames):
     """把续帧各帧的亮度拉到同一灰阶（取帧均值作基准），只消帧间差、不动整体色阶。
 
     续帧是上一段解码输出的末尾 N 帧，帧与帧之间仍有 ±1~2 灰阶的走势。
-    原样存进 .pt 后，下一段 V2 读出来当 K 帧，这段走势就被带进新段开头，
-    表现为接缝后几帧的亮度跳动。存盘前把每帧各自平移到共同均值即可消掉。
+    保留此工具供读入端按需调用（默认落盘原样存）。
     """
     if frames is None or frames.shape[0] < 2:
         return frames
     g = frames.to(torch.float32)
     luma = 0.299 * g[..., 0] + 0.587 * g[..., 1] + 0.114 * g[..., 2]
-    base = float(luma.mean())                       # 全部帧的共同均值
-    delta = base - luma.mean(dim=(1, 2))            # 每帧各自要补的灰阶 [T]
+    base = float(luma.mean())
+    delta = base - luma.mean(dim=(1, 2))
     out = g + delta.view(-1, 1, 1, 1)
     return out.clamp_(0.0, 1.0).to(frames.dtype)
 
 
-def _write_relay_payload(path, frames, audio, fps, seg, from_seg, source):
-    """scene_relay PT 的统一落盘格式。写端与「视频反推续接帧」共用，避免格式漂移。"""
-    torch.save({
+def _write_relay_payload(path, frames, audio, fps, seg, from_seg, source, overlap_frames=None):
+    """scene_relay PT 的统一落盘格式。所有写端共用，避免格式漂移。"""
+    payload = {
         "frames": frames,
         "audio": audio,
         "fps": int(fps),
@@ -91,117 +134,153 @@ def _write_relay_payload(path, frames, audio, fps, seg, from_seg, source):
         "from_seg": int(from_seg),
         "source": os.path.basename(str(source)) if source else "",
         "at": time.time(),
-    }, path)
+    }
+    if overlap_frames is not None:
+        payload["overlap_frames"] = int(overlap_frames)
+    torch.save(payload, path)
     return path
 
 
+def _tail_audio(audio, count, fps):
+    """按末尾 count / fps 秒精裁音轨，并 .clone() 切断 storage。"""
+    if not isinstance(audio, dict) or "waveform" not in audio:
+        return None
+    sr = int(audio.get("sample_rate") or 44100)
+    samples = int(round(count / float(fps) * sr))
+    waveform = audio["waveform"]
+    _wav_src = waveform[..., -samples:] if waveform.shape[-1] > samples else waveform
+    return {"waveform": _wav_src.detach().cpu().clone(), "sample_rate": sr}
+
+
+def _read_payload(seg, log=False):
+    """读取统一接点并核对 seg；log=True 时命中打印实际文件名与段号。"""
+    seg = int(seg)
+    if seg < 0:
+        return None
+    path = _relay_path(seg)
+    name = os.path.basename(path)
+    if not os.path.isfile(path):
+        return None
+    try:
+        payload = torch.load(path, map_location="cpu", weights_only=False)
+    except Exception as e:
+        print("[凤希AI] 第 %d 段续接文件读取失败：%s: %s"
+              % (seg + 1, type(e).__name__, e))
+        return None
+    p_seg = payload.get("seg")
+    if p_seg is not None and int(p_seg) != seg:
+        return None
+    if log:
+        print("[凤希AI] 第 %d 段续接上一段 %s 继续生成" % (seg + 1, name))
+    return payload
+
+
 def save_relay_from_video(段序号, frames, audio, fps=24, source=""):
-    """把从**指定视频**解出的尾部帧写进 <段序号>.pt，供图生视频V2按同号读取。
+    """把从**指定视频**解出的尾部帧写进 <段序号:03d>.pt，供图生视频V2按同号读取。
 
     与 save_relay 的差别：
-      1. 这里的 <段序号> 是**读端段号**（返修第 N 段就传 N，写 N.pt）；
+      1. 这里的 <段序号> 是**读端段号**（返修第 N 段就传 N，seg=N）；
          save_relay 收的是写端段号，内部 +1 后才落盘。
-      2. 不做 17k+5 帧数对齐：这是给用户挑视频/挑帧数用的通用提取，要几帧存几帧；
+      2. 不做 17k+5 帧数对齐：给用户挑视频/挑帧数用的通用提取，要几帧存几帧；
          V2 读端只用最后一帧锚第 0 帧，多帧也按原样存。
       3. 音轨按末尾 count/fps 秒裁，与 save_relay 完全一致。
+      4. 不写 overlap_frames：返修提取不触发取帧端向前多取 / 落盘裁帧。
     """
     if frames is None or frames.shape[0] == 0:
         return ""
     tail = frames.detach().cpu().clone()   # 切断 storage，防止切片把整段视频带进 PT
-
-    tail_audio = None
-    if isinstance(audio, dict) and "waveform" in audio:
-        sr = int(audio.get("sample_rate") or 44100)
-        samples = int(round(tail.shape[0] / float(fps) * sr))
-        waveform = audio["waveform"]
-        _wav_src = waveform[..., -samples:] if waveform.shape[-1] > samples else waveform
-        tail_audio = {"waveform": _wav_src.detach().cpu().clone(), "sample_rate": sr}
-
+    tail_audio = _tail_audio(audio, tail.shape[0], fps)
     path = _relay_path(段序号)
     _write_relay_payload(path, tail, tail_audio, fps,
                          段序号, int(段序号) - 1, source)
-    print("[凤希AI] 视频反推续接帧：第 %d 段取 %d 帧（%s音轨）→ 接点 %s ← %s"
-          % (int(段序号) + 1, tail.shape[0], "带" if tail_audio else "无",
-             path, os.path.basename(str(source)) if source else "未知视频"))
+    print("[凤希AI] 第 %d 段反推续接帧：%d 帧 → %s"
+          % (int(段序号) + 1, tail.shape[0], path))
     return path
 
 
 def save_relay(frames, audio, 段序号, fps=24, count=RELAY_FRAMES, source=""):
-    """把本段末尾 count 帧连同音轨存成 <段序号+1>.pt。返回路径，失败返回空串。
+    """老 V2 保存节点：把本段末尾 count 帧连同音轨写进统一接点，返回路径。
 
-    source：本段成片路径，只取文件名记进 pt，读端打印出来供人工核对配对
-            （“第 5 段读到的是第 4 段的 xxx.mp4” 一眼可见，错位马上暴露）。
+    source：本段成片路径，只取文件名记进 pt，读端打印出来供人工核对配对。
+    不写 overlap_frames：V2 保存节点只锚第 0 帧，不裁前 5 帧。
     """
     if frames is None or frames.shape[0] == 0:
         return ""
-    # 1 帧是合法档位（V2 只用最后 1 帧做锚点，1 帧 ≈ 12MB；5 帧 ≈ 2GB 级，白占盘）
     count = max(1, int(count))
     if count > 1:
         count = _align_h3(count)
     count = min(count, frames.shape[0])
     if count < 1:
-        print("[凤希AI] 场景续接帧：本段没有可用帧，跳过续帧")
         return ""
-    # 🔴 .clone() 一个都不能省：frames[-count:] 是切片**视图**，数据显示只有 count 帧，
-    # 但底层 storage 仍指着整段视频（192 帧 ≈ 1.93GB）。.cpu() 在数据本来就在 CPU 时
-    # 直接返回原对象、不复制，torch.save 又是照 storage 而非照视图写盘 ——
-    # 结果是「只存 1 帧」却写出 1.94GB。clone 强制切成独立小块（1 帧约 10MB）。
+    # 🔴 .clone() 一个都不能省：frames[-count:] 是切片视图，torch.save 按 storage 落盘
+    # 会把整段视频带进去（1 帧就写出 1.94GB）。clone 强制切成独立小块。
     tail = frames[-count:].detach().cpu().clone()
-    # 亮度统一在读入端调整，这里原样落盘 PT。
-    # _flatten_luma 保留在此模块，供 V2 读入端 import 调用。
-
-    tail_audio = None
-    if isinstance(audio, dict) and "waveform" in audio:
-        sr = int(audio.get("sample_rate") or 32000)
-        samples = int(round(count / float(fps) * sr))
-        waveform = audio["waveform"]
-        # 同理必须 clone：切片音轨背后是整条 waveform，不切断会把整段音轨打包进 pt
-        _wav_src = waveform[..., -samples:] if waveform.shape[-1] > samples else waveform
-        wav = _wav_src.detach().cpu().clone()
-        tail_audio = {"waveform": wav, "sample_rate": sr}
-
-    # +1：这份是给下一段（序号 N+1）用的，读端直接用当前段序号
+    tail_audio = _tail_audio(audio, count, fps)
     path = _relay_path(int(段序号) + 1)
     _write_relay_payload(path, tail, tail_audio, fps,
                          int(段序号) + 1, int(段序号), source)
-    print("[凤希AI] 场景续接帧：第 %d 段存 %d 帧（%s音轨）→ 给第 %d 段做接点 %s"
-          % (int(段序号) + 1, tail.shape[0], "带" if tail_audio else "无",
-             int(段序号) + 2, path))
+    print("[凤希AI] 第 %d 段续接帧已存：%d 帧 → 第 %d 段"
+          % (int(段序号) + 1, tail.shape[0], int(段序号) + 2))
     return path
 
 
-def load_relay(段序号, fps=24):
-    """读当前段序号对应的续帧（上一段写的）。返回 (frames, audio)，没命中返回 (None, None)。"""
-    if 段序号 < 0:
-        return None, None
-
-    path = _relay_path(段序号)
-    if not os.path.isfile(path):
-        print("[凤希AI] 场景续接帧：续帧不存在，本段独立起头：" + path)
-        return None, None
-
-    payload = torch.load(path, map_location="cpu", weights_only=False)
-    # 配对校验：文件自己写着「我是给第几段用的」，对不上就是错位文件（改名/跨批次），宁可不接
-    seg = payload.get("seg")
-    if seg is not None and int(seg) != int(段序号):
-        print("[凤希AI] 场景续接帧：段号对不上（文件是第 %s 段的，本次要第 %d 段），跳过：%s"
-              % (seg, int(段序号), path))
-        return None, None
-
-    frames = payload["frames"]
-    audio = payload.get("audio")
+def _tail_frames_for_overlap(frames, count=None):
+    """取末尾 min(count, len(frames)) 帧并 .clone() 切断 storage。"""
     if frames is None or frames.shape[0] == 0:
-        print("[凤希AI] 场景续接帧：续帧文件无画面，跳过引导：" + path)
-        return None, None
+        return None
+    count = int(RELAY_OVERLAP_FRAMES if count is None else count)
+    count = min(count, int(frames.shape[0]))
+    return frames[-count:].detach().cpu().clone()
 
-    at = payload.get("at")
-    when = ""
-    if isinstance(at, (int, float)) and at > 0:
-        when = "（%.0f 分钟前写入）" % max(0.0, (time.time() - at) / 60.0)
-    from_seg = payload.get("from_seg")
-    src = ("第 %d 段留下的" % (int(from_seg) + 1)) if isinstance(from_seg, (int, float)) else "上一段留下的"
-    source = payload.get("source") or ""
-    print("[凤希AI] 场景续接帧：第 %d 段读到%s %d 帧%s（%s音轨）%s← %s"
-          % (int(段序号) + 1, src, frames.shape[0], when, "带" if audio else "无",
-             ("[" + source + "] ") if source else "", path))
-    return frames, audio
+
+def save_relay_frames(frames, 段序号, audio=None, fps=24, source=""):
+    """写统一续接接点：末尾 5 帧像素 + 对应尾部音轨 + overlap_frames=5。
+
+    取帧端按 overlap_frames 向前多取 5 帧，落盘端按同字段裁前 5 帧，
+    图生视频 V2 在续接重绘强度 < 1 时把同一份 frames/audio 按需 VAE 编码成 AV latent 前缀。
+    """
+    tail = _tail_frames_for_overlap(frames)
+    if tail is None:
+        return ""
+    tail_audio = _tail_audio(audio, tail.shape[0], fps)
+    seg = int(段序号) + 1
+    path = _relay_path(seg)
+    _write_relay_payload(path, tail, tail_audio, fps, seg, int(段序号), source,
+                         overlap_frames=tail.shape[0])
+    _remove_legacy(path)
+    print("[凤希AI] 第 %d 段写入续接接点 %s（供第 %d 段读取）"
+          % (int(段序号) + 1, os.path.basename(path), seg + 1))
+    return path
+
+
+def len_from_video_t(video_t):
+    """H3 video latent token 数 → 对应像素帧数（17k+5 网格）。
+
+    video_latent_t(n) = ((n-5)//17)*5 + 2，反解：n = 17*((t-2)//5) + 5。
+    2 token → 5 帧，7 → 22 帧，12 → 39 帧，与 _align_h3 一致。
+    """
+    video_t = max(2, int(video_t))
+    return 17 * ((video_t - 2) // 5) + 5
+
+
+def relay_overlap_frames(段序号):
+    """读统一接点声明的 overlap_frames；没有/段号不符返回 0。
+
+    供取帧端决定向前多取几帧、保存节点决定裁前几帧。只读帧数，不解码视频。
+    """
+    payload = _read_payload(段序号)
+    if payload is None:
+        return 0
+    overlap = payload.get("overlap_frames")
+    if overlap is not None:
+        return max(0, int(overlap))
+    # 老格式兼容：若接点里存的是 video latent token，按 token 数反推
+    v = payload.get("video")
+    if v is not None and v.ndim == 5:
+        return len_from_video_t(int(v.shape[2]))
+    return 0
+
+
+def load_relay_payload(段序号, log=False):
+    """读统一接点的完整 payload（seg 校验）；供读端按需转成像素/关键帧/AV latent。"""
+    return _read_payload(段序号, log=log)

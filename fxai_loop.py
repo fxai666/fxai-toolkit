@@ -151,7 +151,7 @@ class FxAiForLoopStart:
         # index 直接输出实际索引：指定模式查表，非指定模式=开始索引+第几轮（老工作流照旧）。
         if indices:
             当前序号 = indices[i] if 0 <= i < len(indices) else i
-            print(f"[凤希AI] 循环：指定序号 {str(指定序号).strip()}，第 {i + 1}/{len(indices)} 轮 → 场景 {当前序号 + 1}")
+            print(f"[凤希AI] 循环：第 {i + 1}/{len(indices)} 轮 → 场景 {当前序号 + 1}")
         else:
             当前序号 = i
 

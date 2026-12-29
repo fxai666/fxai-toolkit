@@ -112,7 +112,7 @@ class FxAiImageSaveV1:
             from fxai_release_resources import release_after_save
             release_after_save(index=index if index is not None else -1)
         except Exception as e:
-            print("[凤希AI] 自动清理缓存失败（不影响落盘）：%s: %s" % (type(e).__name__, e))
+            print("[凤希AI] 自动清理缓存失败：%s: %s" % (type(e).__name__, e))
 
         if saved:
             try:

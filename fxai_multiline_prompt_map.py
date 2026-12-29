@@ -11,7 +11,7 @@
 
 import datetime
 
-from fxai_prompt_list_utils import join_prompt, parse_keyed_list, preview_text
+from fxai_prompt_list_utils import join_prompt, parse_keyed_list
 from fxai_task_store import broadcast
 
 
@@ -50,14 +50,10 @@ class FxAiMultiLinePromptMap:
 
         for no, text in items:
             if no == target_no:
-                if 提示词用法 == "追加" or not text:
-                    # 追加模式用通用词；替换模式下当前行取出来是空值也退回通用词
-                    body_head = 通用提示词
-                    mode_note = "追加到通用提示词" if 提示词用法 == "追加" else "当前行为空，沿用通用提示词"
-                else:
-                    body_head = ""
-                    mode_note = "替换通用提示词"
-                message = f"第 {target_no} 条有单独写的提示词（{mode_note}）：{preview_text(text)}"
+                # 追加模式用通用词；替换模式下当前行取出来是空值也退回通用词
+                body_head = 通用提示词 if (提示词用法 == "追加" or not text) else ""
+                message = (f"第 {target_no} 条采用通用提示词" if not text
+                           else f"第 {target_no} 条采用自定义提示词")
                 print(f"✅ [凤希AI] {now} {message}")
                 broadcast("scene_executing", {
                     "current": target_no,
@@ -68,10 +64,7 @@ class FxAiMultiLinePromptMap:
                 })
                 return (join_prompt(body_head, text, 尾部通用提示词), True)
 
-        keys = [str(n) for n, _ in items]
-        shown = "、".join(keys[:15]) + (f" 等 {len(keys)} 条" if len(keys) > 15 else "")
-        message = (f"第 {target_no} 条没有单独写提示词，这次用通用的"
-                   f"（清单里单独写了：{shown or '无'}）")
+        message = f"第 {target_no} 条采用通用提示词"
         print(f"✅ [凤希AI] {now} {message}")
         broadcast("scene_executing", {
             "current": target_no,

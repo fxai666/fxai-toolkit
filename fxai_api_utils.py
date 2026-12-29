@@ -1420,7 +1420,7 @@ async def video_upload(request):
                                     pass
                             new_filename = _final_name
                             save_path = _final_path
-                            print(f"[凤希AI] 上传视频检测到 H265，已转码为 H264 存储：{new_filename}")
+                            print(f"[凤希AI] 已转码为 H264：{new_filename}")
                         except OSError as _e:
                             print(f"[凤希AI] H265 转码产物替换失败，保留原始文件：{_e}")
                             try:

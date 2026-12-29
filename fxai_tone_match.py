@@ -2,7 +2,11 @@
 # Licensed under MIT License
 # 商用需购买商业授权
 #
-# 影调对齐：把生成段的背景亮度拉回到源片的水准。
+# 影调对齐：把生成段的影调拉回到源片的水准。
+# 两种模式：
+#   - 增益 / 偏移：只采背景区，把背景亮度拉回源片（旧口径，不引源片整体统计）
+#   - 整段对齐：接原片同位帧，按全帧整体亮度/对比度/饱和度/色偏逐帧一对一恢复，
+#     核心算法在 fxai_color_calibrate.calibrate_global_tone，本节点只负责接线与业务参数
 #
 # 一个固定校正量就够：角色替换后整片背景是被均匀压低的，不是暗角，
 # 也不随时间漂移，所以不逐帧自适应，也不会抖。
@@ -135,12 +139,15 @@ class FxAiToneMatch:
             "required": {
                 "图片序列": ("IMAGE", {
                     "tooltip": "生成出来的帧序列（解码、裁剪之后）。"}),
-                "方式": (["增益", "偏移", "不启用"], {
+                "方式": (["增益", "偏移", "不启用", "整段对齐"], {
                     "default": "增益",
                     "tooltip": "增益：整帧乘一个系数。黑位基本不动（P1 5.4→6.1），\n"
                                "高光恢复得多，最适合「发闷」这种观感。默认。\n"
                                "偏移：整帧加一个固定灰阶差。对比度绝对不变，\n"
                                "但会把黑蕾丝/黑皮裤一起抬亮（P1 5.4→14.9）而发灰。\n"
+                               "整段对齐：按参考序列逐帧一对一，把整段画面的亮度/对比度/\n"
+                               "          饱和度/色偏（含红绿偏高）恢复到原片同位帧水准；\n"
+                               "          只解全帧整体统计量，不动人物和画面内容。\n"
                                "不启用：原样透传，不采任何样、不改任何像素。\n"
                                "        排查画面问题时先用它排除本节点的嫌疑。"}),
                 "采样区": (["八方位", "四角", "上部", "边缘带", "全图"], {
@@ -170,13 +177,34 @@ class FxAiToneMatch:
             },
             "optional": {
                 "参考序列": ("IMAGE", {
-                    "tooltip": "源片的对应帧（同一段、逐帧对齐）。\n"
-                               "接上就自动标定；不接就原样透传。"}),
+                    "tooltip": "外参考对应帧（同一段、逐帧对齐）。\n"
+                               "「增益 / 偏移」模式：仅同画风时接，换人/换画风勿接源片；\n"
+                               "「整段对齐」模式：接原片同位帧，按全帧整体亮度/对比度/\n"
+                               "  饱和度/色偏恢复色阶，不改人物与画面内容。\n"
+                               "不接就原样透传。"}),
+                "视频序号": ("INT", {
+                    "default": -1, "min": -1,
+                    "tooltip": "场景续接时读本段对应接点 <视频序号:03d>.pt 的 overlap_frames（按 seg 配对），\n"
+                               "跳过开头冻结前缀（默认 5 帧），只校正新生成部分。\n"
+                               "接「循环开始」的「实际索引」，与保存节点同号。\n"
+                               "-1 或无 PT 时不跳过。"}),
+                "最大偏移": ("FLOAT", {
+                    "default": 128.0, "min": 0.0, "max": 255.0, "step": 0.5,
+                    "tooltip": "仅「整段对齐」生效：逐通道 RGB 均值平移上限（灰阶 0-255），\n"
+                               "默认 128 灰阶可覆盖实测 +45.8 亮度差与红绿偏高。\n"
+                               "填 0 等于关闭整段对齐。"}),
+                "尾部渐出帧数": ("INT", {
+                    "default": 8, "min": 0, "max": 60, "step": 1,
+                    "tooltip": "仅「整段对齐」且参考序列比生成段短时生效：\n"
+                               "对齐区末尾这几帧把校正强度线性降到 0，\n"
+                               "与后面保持原样的帧平滑衔接，不出现硬跳。\n"
+                               "填 0 = 不渐出，对齐区满额、其后直接保持原样。"}),
             },
         }
 
     def run(self, 图片序列, 方式="增益", 采样区="八方位", 强度=1.0,
-            最大调整=20.0, 逐帧=False, 平滑帧数=15, 参考序列=None):
+            最大调整=20.0, 逐帧=False, 平滑帧数=15, 参考序列=None, 视频序号=-1,
+            最大偏移=128.0, 尾部渐出帧数=8):
         if 方式 == "不启用":
             print("[凤希AI] 影调：未启用，原样透传")
             return (图片序列,)
@@ -186,13 +214,39 @@ class FxAiToneMatch:
             print("[凤希AI] 影调：没接参考序列，原样透传")
             return (图片序列,)
 
+        import fxai_color_calibrate
         s = float(强度 or 0.0)
+        # AV latent 续接：开头 overlap 帧是上一段末尾的冻结前缀（不该动），
+        # 按 PT 实际帧数跳过，只校正新生成部分；参考序列同步取对应帧。
+        skip = max(0, min(fxai_color_calibrate.overlap_frames(视频序号),
+                          图片序列.shape[0] - 1))
+
+        if 方式 == "整段对齐":
+            if s <= 0.0 or float(最大偏移 or 0.0) <= 0.0:
+                return (图片序列,)
+            out = fxai_color_calibrate.calibrate_global_tone(
+                图片序列[skip:], 参考序列[skip:], 匹配强度=s,
+                最大偏移=最大偏移, 整组门禁=False,
+                尾部渐出帧数=尾部渐出帧数, 打印日志=True)
+            if skip > 0:
+                full = 图片序列.clone()
+                full[skip:] = out
+                out = full
+            return (out,)
+
         limit = float(最大调整 or 0.0) / 255.0
         if s <= 0.0 or limit <= 0.0:
             return (图片序列,)
+        if skip > 0:
+            print("[凤希AI] 影调：跳过前 %d 帧冻结前缀，只校正新生成部分" % skip)
 
-        cur = 图片序列.to(torch.float32)
-        ref = 参考序列.to(torch.float32)
+        cur = 图片序列[skip:].to(torch.float32)
+        ref = 参考序列[skip:].to(torch.float32)
+        if ref.shape[0] < cur.shape[0]:
+            pad = ref[-1:].repeat(cur.shape[0] - ref.shape[0], 1, 1, 1)
+            ref = torch.cat([ref, pad], dim=0)
+        elif ref.shape[0] > cur.shape[0]:
+            ref = ref[:cur.shape[0]]
         nb, h, w = cur.shape[0], cur.shape[1], cur.shape[2]
         k = max(16, min(h, w) // 8)
 
@@ -218,13 +272,7 @@ class FxAiToneMatch:
                     out[i] = cur[i] + est[i] * s
             else:
                 out = cur + est[0]
-            print("[凤希AI] 影调：生成 %s → 源 %s ｜ 各块差 %s ｜ 采用 %+.2f 灰阶"
-                  "（%s，强度 %.2f）"
-                  % ("/".join("%.0f" % (v * 255) for v in cur_p[mid]),
-                     "/".join("%.0f" % (v * 255) for v in ref_p[mid]),
-                     "/".join("%+.1f" % ((r - c) * 255)
-                              for r, c in zip(ref_p[mid], cur_p[mid])),
-                     est[mid] if 逐帧 else est[0], 采样区, s))
+            print("[凤希AI] 影调：采用 %+.2f 灰阶" % (est[mid] if 逐帧 else est[0]))
         else:
             per_frame = []
             for rp, cp in zip(ref_p, cur_p):
@@ -236,13 +284,7 @@ class FxAiToneMatch:
             # 交给下游的「接缝色彩对齐」按上一段末帧平移，段间不会跳
             base = est[mid] if 逐帧 else est[0]
             if not (GAIN_MIN <= base <= GAIN_MAX):
-                print("[凤希AI] 影调：生成 %s → 源 %s ｜ 各块比 %s ｜ 比值 ×%.4f 超出 "
-                      "%.1f~%.1f，判定采样不可靠，本段跳过（%s）"
-                      % ("/".join("%.0f" % (v * 255) for v in cur_p[mid]),
-                         "/".join("%.0f" % (v * 255) for v in ref_p[mid]),
-                         "/".join("%.3f" % ((r / c) if c > 1e-4 else 1.0)
-                                  for r, c in zip(ref_p[mid], cur_p[mid])),
-                         base, GAIN_MIN, GAIN_MAX, 采样区))
+                print("[凤希AI] 影调：比值 ×%.4f 不可靠，本段跳过" % base)
                 return (图片序列,)
 
             cur_m = _robust(cur_p[mid])
@@ -258,15 +300,13 @@ class FxAiToneMatch:
             else:
                 g = 1.0 + (est[0] - 1.0) * s
                 out = cur * g
-            print("[凤希AI] 影调：生成 %s → 源 %s ｜ 各块比 %s ｜ 采用 ×%.4f"
-                  "（%s，强度 %.2f）"
-                  % ("/".join("%.0f" % (v * 255) for v in cur_p[mid]),
-                     "/".join("%.0f" % (v * 255) for v in ref_p[mid]),
-                     "/".join("%.3f" % ((r / c) if c > 1e-4 else 1.0)
-                              for r, c in zip(ref_p[mid], cur_p[mid])),
-                     g, 采样区, s))
+            print("[凤希AI] 影调：采用 ×%.4f" % g)
 
         out = out.clamp_(0.0, 1.0).to(图片序列.dtype)
+        if skip > 0:
+            full = 图片序列.clone()
+            full[skip:] = out
+            out = full
         return (out,)
 
     @classmethod

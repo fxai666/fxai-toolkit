@@ -73,7 +73,7 @@ class FxAiVideoSaveV1:
             from fxai_release_resources import release_after_save
             release_after_save(index=视频序号)
         except Exception as e:
-            print(f"[凤希AI] 自动清理缓存失败（不影响成片）：{type(e).__name__}: {e}")
+            print(f"[凤希AI] 自动清理缓存失败：{type(e).__name__}: {e}")
 
         if video_path and os.path.exists(video_path):
             try:
