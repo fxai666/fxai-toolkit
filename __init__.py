@@ -148,6 +148,8 @@ NODE_REGISTRY = [
     ("FxAiMiniMaxResampleCond","fxai_minimax_image_to_video_v2", "凤希AI - MiniMax二采正向条件"),
     ("FxAiMiniMaxRelayLatentInject","fxai_minimax_relay_latent_inject", "凤希AI - MiniMax二采续接注入"),
     ("FxAiMiniMaxVideoSaveV2", "fxai_minimax_video_save_v2",     "凤希AI - MiniMax视频保存V2"),
+    ("FxAiAudioSave",          "fxai_audio_save",               "凤希AI - 音频保存"),
+    ("FxAiAudioDenoise",       "fxai_audio_denoise",            "凤希AI - 音频去噪"),
     ("FxAiMiniMaxH3VideoSaveLatentRelay", "fxai_minimax_h3_video_save_latent_relay", "凤希AI - MiniMax H3视频保存（AV潜变量续接）"),
     ("FxAiVideoSaveV1",         "fxai_video_save",              "凤希AI - 视频保存V1"),
     ("FxAiMiniMaxBlockCache", "fxai_minimax_block_cache",       "凤希AI - MiniMax块缓存加速"),

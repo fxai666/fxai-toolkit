@@ -61,24 +61,16 @@ class FxAiScreenLoad:
                 "尾部通用提示词": ("STRING", {"default": "", "forceInput": True}),
                 "音色剪切时长": ("FLOAT", {"default": 0.0, "min": 0.0, "step": 0.1,
                     "tooltip": "参考音色剪切秒数；0=按该行「时长」字段剪切，不足按音频实际长度"}),
-                # 生成控制器「指定场景索引列表」接这里。接了之后「行索引」
-                # 按轮次解释：实际取 列表[轮次] 那一场。不接时行为完全不变。
-                "指定场景索引列表": ("LIST", {"forceInput": True,
-                    "tooltip": "指定生成某一场时用：接「生成控制器」的「指定场景索引列表」。\n"
-                               "接了之后「行索引」=第几轮，节点按列表查出真实场景再取数据；\n"
-                               "「实际场景索引」输出要接给保存节点，保证文件名仍是原场景号。"}),
             }
         }
 
-    # 输出槽位只往后追加：第 6 槽放在最后，
-    # 已保存工作流前 5 个槽位的连线不用重连。
-    RETURN_TYPES = ("STRING", "IMAGE", "INT", "LIST", "LIST", "BOOLEAN", "INT")
-    RETURN_NAMES = ("台词", "素材", "帧数", "参考音色", "音频", "场景续接", "实际场景索引")
+    RETURN_TYPES = ("STRING", "IMAGE", "INT", "LIST", "LIST", "BOOLEAN")
+    RETURN_NAMES = ("台词", "素材", "帧数", "参考音色", "音频", "场景续接")
 
     FUNCTION = "get_scene_data"
     CATEGORY = "凤希AI/影视剧场"
 
-    def get_scene_data(self, 场景数据, 行索引, 通用提示词="", 尾部通用提示词="", 音色剪切时长=0.0, 指定场景索引列表=None):
+    def get_scene_data(self, 场景数据, 行索引, 通用提示词="", 尾部通用提示词="", 音色剪切时长=0.0):
         台词 = ""
         提示词 = ""
         时长 = 15.0
@@ -92,14 +84,6 @@ class FxAiScreenLoad:
         try:
             total_lines = len(场景数据) if isinstance(场景数据, list) else 0
 
-            # 指定场景模式：行索引是「第几轮」，列表里放 0 基真实场景索引。
-            # 没接列表时行索引本身就是真实场景索引。
-            指定场景模式 = isinstance(指定场景索引列表, (list, tuple)) and len(指定场景索引列表) > 0
-            if 指定场景模式:
-                if 行索引 < 0 or 行索引 >= len(指定场景索引列表):
-                    raise IndexError(f"指定场景轮次越界：第 {行索引 + 1} 轮 / 共 {len(指定场景索引列表)} 轮")
-                实际索引 = int(指定场景索引列表[行索引])
-
             if 实际索引 < 0 or total_lines == 0 or 实际索引 >= total_lines:
                 raise IndexError(f"场景索引越界：{实际索引} / 总行数：{total_lines}")
 
@@ -111,12 +95,8 @@ class FxAiScreenLoad:
             # 本场景要不要接上一段的续帧，由这一行自己的标记决定
             启用场景续接 = scene_relay_flag(item)
 
-            if 指定场景模式:
-                进度 = f"第 {行索引 + 1}/{len(指定场景索引列表)} 轮（场景 {实际索引 + 1}）"
-                进度总数 = len(指定场景索引列表)
-            else:
-                进度 = f"第 {行索引 + 1}/{total_lines} 个场景"
-                进度总数 = total_lines
+            进度 = f"第 {行索引 + 1}/{total_lines} 个场景"
+            进度总数 = total_lines
             print(f"✅ [凤希AI] {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')} 正在执行{进度}，本场景 {时长:g} 秒")
             broadcast("scene_executing", {
                 "current": 行索引 + 1,
@@ -141,7 +121,6 @@ class FxAiScreenLoad:
                 参考音色,
                 音频,
                 启用场景续接,
-                实际索引,
             )
 
         # 按图片顺序查出角色声音（有声音的才输出，顺序对应前端 <Audio N>）
@@ -189,7 +168,6 @@ class FxAiScreenLoad:
             参考音色,
             音频,
             启用场景续接,
-            实际索引,
         )
 
 

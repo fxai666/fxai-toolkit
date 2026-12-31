@@ -6,6 +6,7 @@ import torch
 import subprocess
 import tempfile
 from fxai_audio_utils import load_wav_tensor
+from fxai_audio_denoise import denoise_audio_tensor
 
 # ===================== 工具函数 =====================
 def get_empty_audio(sr=44100, channels=2):
@@ -30,8 +31,11 @@ class FxAiAudioMerge:
         return {
             "required": {
                 "文件夹路径": ("STRING", {"default": ""}),
+                "总数量": ("INT", {"default": -1, "min": -1, "step": 1}),
                 "目标采样率": ("INT", {"default": 44100, "min": 8000, "max": 96000}),
                 "目标声道": ("INT", {"default": 2, "min": 1, "max": 2}),
+                "音频去噪": ("BOOLEAN", {"default": False}),
+                "去噪混合比例": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05}),
             }
         }
 
@@ -40,7 +44,8 @@ class FxAiAudioMerge:
     FUNCTION = "merge_audios"
     CATEGORY = "凤希AI/音频"
 
-    def merge_audios(self, 文件夹路径="", 目标采样率=44100, 目标声道=2):
+    def merge_audios(self, 文件夹路径="", 总数量=-1, 目标采样率=44100, 目标声道=2,
+                     音频去噪=False, 去噪混合比例=1.0):
         file_list_path = None
         temp_out = None
         try:
@@ -49,6 +54,8 @@ class FxAiAudioMerge:
                 return (get_empty_audio(目标采样率, 目标声道),)
 
             audio_files = list_audios(文件夹路径)
+            if 总数量 > -1:
+                audio_files = audio_files[:总数量]
             if not audio_files:
                 print("❌ 音频合并：目录无音频文件")
                 return (get_empty_audio(目标采样率, 目标声道),)
@@ -90,6 +97,9 @@ class FxAiAudioMerge:
             audio_out = load_wav_tensor(temp_out)
 
             print(f"✅ 合并完成：{len(audio_files)} 个音频 | 采样率:{audio_out['sample_rate']}Hz | {目标声道}声道")
+            if 音频去噪 and 去噪混合比例 > 0:
+                audio_out = denoise_audio_tensor(audio_out, mix=去噪混合比例, target_sr=目标采样率)
+                print(f"✅ 合并后去噪完成 | 采样率:{audio_out['sample_rate']}Hz | 混合比例:{去噪混合比例}")
             return (audio_out,)
 
         except Exception as e:

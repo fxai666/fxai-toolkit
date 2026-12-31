@@ -59,6 +59,8 @@ def _parse_指定序号(raw):
     - 越界负数、非数字跳过；去重但保持填写顺序（生成顺序 = 填写顺序）。
     - 不设上限：循环节点不需要知道总数，交给下游节点自然回卷。
     """
+    if isinstance(raw, (list, tuple)):
+        return []
     text = str(raw or "").strip()
     if text in ("", "-1", "－1"):
         return []
