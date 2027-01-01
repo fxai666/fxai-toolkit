@@ -45,7 +45,7 @@ const DEFAULT_CONFIG = {
             icon: "⚡",
             label: "极简画布（不碰节点直接出片）",
             desc: "选素材、填几个空就能出片，新手首选这条路",
-            url: "https://www.fxai.site/tool/xgy/console.html",
+            url: "https://www.fxai.site/tool/comfyui/canvas.html",
             // 外站页面，但页面里的「服务地址」要连当前这台 ComfyUI：
             // 渲染时按浏览器地址栏现取，云机给 ?instance=实例ID，其它远程地址给 ?srv=主机。
             passSrv: true,
